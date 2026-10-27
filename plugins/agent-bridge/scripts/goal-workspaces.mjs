@@ -8,7 +8,7 @@ const MAX_FILES = 20000, MAX_FILE = 16 * 1024 * 1024, MAX_BYTES = 64 * 1024 * 10
 const hash = value => createHash('sha256').update(value).digest('hex');
 const stable = value => JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
 const digest = value => hash(stable(value));
-const reserved = rel => rel.split('/').some(p => p === '.ai' || p === '.git');
+const reserved = rel => rel.split('/').some(p => p === '.agent-bridge' || p === '.git');
 const inside = (file, scopes) => scopes.some(s => s === '.' || file === s || file.startsWith(s + '/'));
 function id(value) { if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value) || ['__proto__', 'constructor', 'prototype'].includes(value)) throw new Error('Invalid workspace or operation ID'); return value; }
 function relative(value) {
@@ -68,9 +68,12 @@ function repository(project) {
 function goalLocation(project, goal) {
   if (!path.isAbsolute(goal)) throw new Error('Expected absolute goal path');
   goal = path.normalize(goal);
-  if (path.dirname(goal) !== path.join(project, '.ai', 'goals')) throw new Error('Goal must belong to the project');
+  if (path.dirname(goal) === path.join(project, '.ai', 'goals')) {
+    throw new Error('Legacy .ai goal: use the previous Agent Bridge version to finish or cancel it. New goals use .agent-bridge; do not rename the old directory.');
+  }
+  if (path.dirname(goal) !== path.join(project, '.agent-bridge', 'goals')) throw new Error('Goal must belong to the project');
   id(path.basename(goal));
-  for (const dir of [path.join(project, '.ai'), path.join(project, '.ai/goals'), goal]) directory(dir);
+  for (const dir of [path.join(project, '.agent-bridge'), path.join(project, '.agent-bridge/goals'), goal]) directory(dir);
   if (canonical(goal) !== goal) throw new Error('Goal must use a canonical path');
   return goal;
 }
@@ -292,9 +295,9 @@ export function integrateArtifact({ project, goal, operation_id, artifact, expec
   const valid = validateArtifact(artifact);
   if (expected_fingerprint !== undefined && !/^[a-f0-9]{64}$/.test(expected_fingerprint)) throw new Error('Invalid expected integration fingerprint');
   if (artifact.base_revision !== info.base_revision) throw new Error('Project HEAD changed since the artifact baseline');
-  // All linked worktrees use the common repository's main .ai lock.
+  // All linked worktrees use the common repository's main .agent-bridge lock.
   if (path.basename(info.repository_id) !== '.git') throw new Error('Unsupported shared Git directory layout');
-  const shared = directory(path.join(path.dirname(info.repository_id), '.ai'));
+  const shared = directory(path.join(path.dirname(info.repository_id), '.agent-bridge'));
   const operationFile = path.join(directory(path.join(goal, 'integrations')), `${operation_id}.json`);
   const pendingFile = path.join(shared, 'integration-pending.json');
   const identity = digest({ project, goal, operation_id, artifact: valid.fingerprint, expected_fingerprint: expected_fingerprint || null });

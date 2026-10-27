@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import { recoveryLimitProperties, retryKindSchema, goalBudget, chooseRetryKind, assertRetryBudget, applyFailureEvidence, amendmentLimits } from './goal-budgets.mjs';
+import { validateDesignResult, designTaskInstructions } from './design-validation.mjs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { hostName, endpoint } from './destination.mjs';
@@ -34,13 +36,19 @@ const definitions = {
     delegation_level: delegationLevelSchema,
     acceptance_criteria: contractSchema.properties.acceptance_criteria,
     participants: { type: 'array', minItems: 1, maxItems: 20, items: participantSchema },
-    limits: obj({ max_steps: { type: 'integer', minimum: 1, maximum: 1000 }, max_reworks: { type: 'integer', minimum: 0, maximum: 1000 },
+    limits: obj({ ...recoveryLimitProperties, max_steps: { type: 'integer', minimum: 1, maximum: 1000 }, max_reworks: { type: 'integer', minimum: 0, maximum: 1000 },
       max_no_progress: { type: 'integer', minimum: 1, maximum: 1000 }, timeout_seconds: { type: 'integer', minimum: 1, maximum: 2592000 } }, ['max_steps', 'max_reworks', 'max_no_progress']),
   }, ['project', 'goal_id', 'objective', 'context', 'read_scope', 'allowed_edits', 'acceptance_criteria', 'participants', 'limits']),
   goal_status: obj(goalArgs, ['goal']),
+  amend_goal: obj({ ...goalArgs, operation_id: id, user_confirmed: { type: 'boolean', const: true }, authorization_note: str(),
+    reason: str(), delegation_level: delegationLevelSchema, host_enabled: { type: 'boolean' },
+    limit_increments: obj({ ...recoveryLimitProperties, max_steps: { type: 'integer', minimum: 1, maximum: 1000 }, max_reworks: { type: 'integer', minimum: 1, maximum: 1000 }, max_no_progress: { type: 'integer', minimum: 1, maximum: 1000 }, timeout_seconds: { type: 'integer', minimum: 1, maximum: 2592000 } }, []),
+    add_participants: { type: 'array', maxItems: 20, items: participantSchema }, retire_participant_ids: { type: 'array', maxItems: 20, items: localId },
+    assignments: { type: 'array', maxItems: 100, items: obj({ task_id: localId, participant_id: localId }, ['task_id', 'participant_id']) },
+  }, ['goal', 'operation_id', 'user_confirmed', 'authorization_note', 'reason']),
   advance_goal: obj({ ...goalArgs, operation_id: id,
     action: { type: 'string', enum: ['dispatch', 'continue', 'reconcile', 'pause', 'resume', 'cancel', 'wait_user', 'set_context'] },
-    participant_id: localId, execution: executionSchema, reason: str(), role: taskRoleSchema,
+    participant_id: localId, execution: executionSchema, reason: str(), role: taskRoleSchema, retry_kind: retryKindSchema, review_of: localId,
     design_task_id: localId, design_fingerprint: { ...str(64), pattern: '^[a-f0-9]{64}$' },
     context: obj({ facts: { type: 'array', maxItems: 50, items: str() }, decisions: { type: 'array', maxItems: 50, items: str() }, open_questions: { type: 'array', maxItems: 50, items: str() }, summary: str() }, []),
   }, ['goal', 'operation_id', 'action']),
@@ -49,10 +57,21 @@ const definitions = {
   read_goal_messages: obj({ ...goalArgs, recipient: localId, after_sequence: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['goal', 'recipient']),
   record_goal_review: obj({ ...goalArgs, review_id: id, snapshot_fingerprint: { ...str(64), pattern: '^[a-f0-9]{64}$' }, checks: checksSchema,
     feedback: feedbackSchema }, ['goal', 'review_id', 'snapshot_fingerprint', 'checks']),
+  start_host_goal_task: obj({ ...goalArgs, operation_id: id, task_id: localId, owner_session_id: str(200), role: taskRoleSchema,
+    mode: selection.mode, read_scope: strings, task_contract: contractSchema, design_fingerprint: { ...str(64), pattern: '^[a-f0-9]{64}$' },
+  }, ['goal', 'operation_id', 'task_id', 'owner_session_id', 'role', 'mode', 'read_scope', 'task_contract']),
+  submit_host_goal_task: obj({ ...goalArgs, operation_id: id, host_task_id: localId, owner_session_id: str(200), lease_token: str(64), summary: str(12000),
+    outcome: { type: 'string', enum: ['completed', 'cancelled'] } }, ['goal', 'operation_id', 'host_task_id', 'owner_session_id', 'lease_token', 'summary']),
+  review_host_goal_task: obj({ ...goalArgs, operation_id: id, host_task_id: localId, snapshot_fingerprint: { ...str(64), pattern: '^[a-f0-9]{64}$' },
+    reviewer_job: str(4096), checks: checksSchema, feedback: feedbackSchema }, ['goal', 'operation_id', 'host_task_id', 'snapshot_fingerprint', 'reviewer_job', 'checks']),
   ...Object.fromEntries(designTools.map(t => [t.name, t.inputSchema])),
 };
 export const goalTools = Object.entries(definitions).map(([name, inputSchema]) => ({ name, inputSchema,
   description: ({ create_goal: 'Freeze a host-controlled goal contract, participants and cumulative budgets; no inference or authorization grant.',
+    start_host_goal_task: 'Reserve explicitly enabled host work with ownership and cumulative accounting; max delegation still forbids host implementation.',
+    submit_host_goal_task: 'Submit or acknowledge stopped host work; preserve its source fingerprint for independent worker review.',
+    review_host_goal_task: 'Accept a host artifact only after independent worker review bound to its unchanged source snapshot.',
+    amend_goal: 'Apply a user-confirmed handoff or cumulative budget increase without erasing history, criteria or prior spending; never changes an active or uncertain writer.',
     goal_status: 'Reconcile persisted task results without inference and report current source fingerprint and remaining budgets.',
     advance_goal: 'Explicitly advance a serial goal using already-prepared execution; stable operation IDs prevent duplicate execution. Scope and destination authorization remain with the host.',
     send_goal_message: 'Relay structured scoped messages from the host or an ended goal task. Messages never grant execution rights.',
@@ -91,7 +110,7 @@ function safeProject(value) {
 function relative(value) {
   if (path.isAbsolute(value) || value.includes('\\') || value.includes('\0')) throw new Error('Scopes must be relative project paths');
   const normalized = path.posix.normalize(value);
-  if (normalized === '..' || normalized.startsWith('../') || normalized.split('/').some(p => p === '.ai' || p === '.git')) throw new Error('Scope escapes the project or includes reserved metadata');
+  if (normalized === '..' || normalized.startsWith('../') || normalized.split('/').some(p => p === '.agent-bridge' || p === '.git')) throw new Error('Scope escapes the project or includes reserved metadata');
   return normalized;
 }
 const within = (value, scopes) => scopes.some(scope => scope === '.' || value === scope || value.startsWith(scope + '/'));
@@ -109,10 +128,11 @@ function scoped(project, values, missing = false) {
   for (const value of result) assertSafePath(project, value, missing);
   return result;
 }
-function snapshot(g) {
+function snapshot(g, excluded = []) {
   const files = new Map(); let bytes = 0, visited = 0;
   function walk(rel) {
-    if (rel.split('/').some(p => p === '.git' || p === '.ai')) return;
+    if (within(rel, excluded)) return;
+    if (rel.split('/').some(p => p === '.git' || p === '.agent-bridge')) return;
     if (files.has(rel)) return;
     if (++visited > 20000) throw new Error('Source snapshot exceeds 20000 entries; narrow the goal scope');
     const full = path.join(g.project, rel); let st;
@@ -138,10 +158,13 @@ function location(value) {
   if (!path.isAbsolute(value)) throw new Error('goal must be an absolute path');
   const goal = path.normalize(value);
   const dir = path.basename(goal) === 'goal.json' ? path.dirname(goal) : goal;
-  if (path.basename(path.dirname(dir)) !== 'goals' || path.basename(path.dirname(path.dirname(dir))) !== '.ai') throw new Error('Invalid goal path');
+  if (path.basename(path.dirname(dir)) === 'goals' && path.basename(path.dirname(path.dirname(dir))) === '.ai') {
+    throw new Error('Legacy .ai goal: use the previous Agent Bridge version to finish or cancel it. New goals use .agent-bridge; do not rename the old directory.');
+  }
+  if (path.basename(path.dirname(dir)) !== 'goals' || path.basename(path.dirname(path.dirname(dir))) !== '.agent-bridge') throw new Error('Invalid goal path');
   const project = path.dirname(path.dirname(path.dirname(dir)));
   if (safeProject(project) !== project) throw new Error('Goal project must be canonical');
-  for (const item of [path.join(project, '.ai'), path.join(project, '.ai/goals'), dir]) {
+  for (const item of [path.join(project, '.agent-bridge'), path.join(project, '.agent-bridge/goals'), dir]) {
     if (fs.lstatSync(item).isSymbolicLink() || !fs.statSync(item).isDirectory()) throw new Error('Goal path symlink is forbidden');
   }
   const g = read(path.join(dir, 'goal.json'));
@@ -200,23 +223,16 @@ function save(g, event, payload = {}) {
   }
   atomic(path.join(g.goal, 'goal.json'), g);
 }
-function limits(g) {
-  const used = { steps: g.steps.length, reworks: g.steps.filter(s => s.rework).length, no_progress: g.no_progress + (g.design_no_progress || 0),
-    seconds: Math.floor((Date.now() - g.created_at) / 1000) };
-  const reasons = [];
-  if (used.steps >= g.limits.max_steps) reasons.push('max_steps');
-  if (used.no_progress >= g.limits.max_no_progress) reasons.push('max_no_progress');
-  if (g.limits.timeout_seconds && used.seconds >= g.limits.timeout_seconds) reasons.push('timeout_seconds');
-  return { used, limits: g.limits, exhausted: reasons };
-}
+function limits(g) { return goalBudget(g, g.steps, g.no_progress + (g.design_no_progress || 0)); }
+
 function response(g, fingerprint) {
   return { schema: g.schema, goal: g.goal, goal_id: g.goal_id, project: g.project, host: g.host,
-    ...delegationState(g),
+    ...delegationState(g), ...(requiresDesign(g) ? { design_instructions: designTaskInstructions(g) } : {}),
     ...(requiresDesign(g) ? { approved_source_fingerprint: g.approved_source_fingerprint || null } : {}),
     objective: g.objective, status: g.status, created_at: g.created_at, updated_at: g.updated_at,
     read_scope: g.read_scope, allowed_edits: g.allowed_edits, acceptance_criteria: g.acceptance_criteria,
-    participants: g.participants, snapshot_fingerprint: fingerprint, snapshot_error: g.snapshot_error || null, budget: limits(g),
-    steps: g.steps.map(({ execution, ...step }) => step), review: g.review,
+    participants: g.participants, amendments: g.amendments || [], assignments: g.assignments || {}, host_enabled: !!g.host_enabled, snapshot_fingerprint: fingerprint, snapshot_error: g.snapshot_error || null, budget: limits(g),
+    steps: g.steps.map(({ execution, lease_token, ...step }) => step), review: g.review,
     context: g.shared_context, context_version: g.context_version,
     message_count: g.messages.length, event_count: g.events.length,
     authorization: 'Goal records and messages do not grant new endpoint, scope or mode authorization.' };
@@ -224,23 +240,29 @@ function response(g, fingerprint) {
 async function reconcile(g, call, tolerateSnapshotFailure = false) {
   const before = stable(g);
   for (const step of g.steps) {
+    if (step.kind === 'host') {
+      if (step.review_status === 'accepted' && !hostReviewerCurrent(g, step)) step.review_status = 'stale';
+      continue;
+    }
     if (step.status === 'dispatch_rejected') continue;
     if (!fs.existsSync(path.join(step.job, 'state.json'))) { step.status = 'dispatch_unknown'; continue; }
     const state = await call('task_status', { job: step.job });
     if (state.requestId !== step.request_id || state.worker !== step.execution.worker || state.provider !== step.execution.provider || state.model !== step.execution.model) throw new Error('Goal job identity differs from its saved operation');
-    step.status = state.status;
+    if (step.role === 'design' && !fs.existsSync(path.join(step.job, 'goal-link.json'))) atomic(path.join(step.job, 'goal-link.json'), { goal: g.goal, role: 'design', participant: step.participant_id });
+    step.status = state.status; applyFailureEvidence(step, state);
     if (g.operations[step.operation_id]) g.operations[step.operation_id].done = true;
     step.review_status = state.quality?.acceptanceStatus || state.review?.status || 'pending';
     step.review_id = state.review?.id || null;
   }
+  for (const step of g.steps) if (step.kind === 'host' && step.review_status === 'accepted' && !hostReviewerCurrent(g, step)) step.review_status = 'stale';
   // Read source after asynchronous task status calls: a worker may edit while they are awaited.
   let fingerprint;
   try { fingerprint = snapshot(g); delete g.snapshot_error; }
   catch (error) { if (!tolerateSnapshotFailure) throw error; fingerprint = null; g.snapshot_error = error.message; }
   for (const step of g.steps) {
-    if (!active.has(step.status) && !['dispatch_unknown', 'dispatch_rejected'].includes(step.status) && !step.reconciled_at && fingerprint !== null) {
+    if (step.kind !== 'host' && !active.has(step.status) && !['dispatch_unknown', 'dispatch_rejected'].includes(step.status) && !step.reconciled_at && fingerprint !== null) {
       // A read-only design advances through its structured proposal, not source edits.
-      if (step.role !== 'design' || step.status !== 'ready_for_review') {
+      if ((step.role !== 'design' || step.status !== 'ready_for_review') && !step.failure_category) {
         g.no_progress = fingerprint === g.last_progress_snapshot ? g.no_progress + 1 : 0;
         g.last_progress_snapshot = fingerprint;
       }
@@ -262,14 +284,19 @@ async function reconcile(g, call, tolerateSnapshotFailure = false) {
   if (stable(g) !== before) save(g, 'reconciled');
   return fingerprint;
 }
+function hostReviewerCurrent(g, step) {
+  const reviewer = g.steps.find(s => s.job === step.reviewer_job);
+  return !!reviewer && reviewer.status === 'ready_for_review' && reviewer.review_status === 'accepted'
+    && reviewer.review_id === step.reviewer_review_id && reviewer.review_snapshot === step.artifact_snapshot;
+}
 function childrenAccepted(g, fingerprint) {
   if (requiresDesign(g)) {
     if (!designIsCurrent(g, designSourceAccepted(g)) || g.approved_source_fingerprint !== fingerprint) return false;
     return g.design.tasks.every(task => acceptedDesignTaskStep(g, latestDesignTaskStep(g, task.id)));
   }
   // A continuation replaces its predecessor's acceptance obligation, preserving the full history.
-  const launched = g.steps.filter(s => s.status !== 'dispatch_rejected');
-  const superseded = new Set(launched.map(s => s.execution.job).filter(Boolean));
+  const launched = g.steps.filter(s => s.status !== 'dispatch_rejected' && !s.superseded_by_host);
+  const superseded = new Set(launched.flatMap(s => [s.execution?.job, s.replaces_job]).filter(Boolean));
   return launched.every(s => superseded.has(s.job) || s.status === 'ready_for_review' && s.review_status === 'accepted');
 }
 function assertSourceContinuity(g, fingerprint) {
@@ -288,21 +315,22 @@ function latestDesignTaskStep(g, taskId) {
 function taskDependencies(task) { return [...new Set([...task.depends_on, ...(task.review_of ? [task.review_of] : [])])]; }
 function acceptedDesignTaskStep(g, step, visiting = new Set()) {
   if (!step || step.status !== 'ready_for_review' || step.review_status !== 'accepted' || step.design_fingerprint !== g.design?.fingerprint
-    || step.superseded_by_design || visiting.has(step.job)) return false;
+    || step.superseded_by_design || visiting.has(step.job || step.host_task_id)) return false;
   return designDependenciesCurrent(g, step, visiting);
 }
 function designDependenciesCurrent(g, step, visiting = new Set()) {
   const task = g.design.tasks.find(t => t.id === step.design_task_id);
   if (!task) return false;
-  const next = new Set(visiting); next.add(step.job);
+  const next = new Set(visiting); next.add(step.job || step.host_task_id);
   return taskDependencies(task).every(id => {
     const latest = latestDesignTaskStep(g, id), bound = step.dependency_bindings?.find(dep => dep.task_id === id);
-    return bound && latest?.job === bound.job && latest.review_id === bound.review_id && acceptedDesignTaskStep(g, latest, next);
+    return bound && (latest?.job || latest?.host_task_id) === bound.job && latest.review_id === bound.review_id && acceptedDesignTaskStep(g, latest, next);
   });
 }
 function validateExecution(g, args) {
   const p = g.participants.find(x => x.id === args.participant_id);
-  if (!p) throw new Error('Unknown goal participant');
+  if (!p || p.retired_at) throw new Error('Unknown or retired goal participant');
+  if (g.assignments?.[args.design_task_id] && g.assignments[args.design_task_id] !== p.id) throw new Error('Execution participant differs from the confirmed task assignment');
   const execution = args.execution;
   if (!execution) throw new Error('execution is required');
   if (safeProject(execution.project) !== g.project) throw new Error('Execution project differs from the goal');
@@ -318,6 +346,14 @@ function validateExecution(g, args) {
   if (requiresDesign(g) && !args.role) throw new Error('A high/max goal execution requires an explicit role');
   if (role === 'design') {
     if (args.design_task_id || args.design_fingerprint) throw new Error('Design work cannot claim an implementation design binding');
+  } else if (args.review_of) {
+    const host = g.steps.find(s => s.host_task_id === args.review_of && s.kind === 'host');
+    if (!host || host.status !== 'ready_for_review' || !host.artifact_snapshot || host.artifact_snapshot !== snapshot(g)) throw new Error('Host review requires a submitted unchanged host artifact');
+    if (role !== 'review' || execution.mode !== 'plan' || contract.allowed_edits.length) throw new Error('Host reviewer must be an independent plan-mode worker');
+    if (digest(scopes) !== digest(host.read_scope)) throw new Error('Host reviewer must inspect the complete host task scope');
+    if (digest(contract.acceptance_criteria) !== digest(host.contract.acceptance_criteria)) throw new Error('Host reviewer must verify every host task acceptance criterion');
+    if (!execution.task.includes('Review host artifact: ' + host.artifact_snapshot)) throw new Error('Reviewer task must bind the exact host artifact before prepare_dispatch');
+    if (args.design_task_id || args.design_fingerprint) throw new Error('Independent host review binds its artifact rather than a design task');
   } else if (requiresDesign(g)) {
     const accepted = designSourceAccepted(g), design = assertApprovedDesign(g, accepted);
     if (args.design_fingerprint !== design.fingerprint) throw new Error('Execution must bind the current approved design_fingerprint');
@@ -349,8 +385,8 @@ async function create(args, call) {
   if (new Set(criteriaIds).size !== criteriaIds.length) throw new Error('Duplicate goal acceptance criterion');
   if (requiresDesign(args) && !args.participants.some(p => p.mode === 'plan')) throw new Error('High/max delegation requires a plan-mode worker for design');
   const contract = { ...args, project, read_scope, allowed_edits, participants: args.participants.map(p => ({ ...p, endpoint: endpoint(p.endpoint) })) };
-  for (const dir of [path.join(project, '.ai'), path.join(project, '.ai/goals'), path.join(project, '.ai/goals', args.goal_id)]) directory(dir);
-  const dir = path.join(project, '.ai/goals', args.goal_id);
+  for (const dir of [path.join(project, '.agent-bridge'), path.join(project, '.agent-bridge/goals'), path.join(project, '.agent-bridge/goals', args.goal_id)]) directory(dir);
+  const dir = path.join(project, '.agent-bridge/goals', args.goal_id);
   return lock(dir, async () => {
     if (fs.existsSync(path.join(dir, 'goal.json'))) {
       const existing = location(dir);
@@ -373,7 +409,7 @@ export async function callGoalTool(name, args, bridgeCall) {
   const initial = location(args.goal);
   return lock(initial.goal, async () => {
     const g = location(initial.goal);
-    const canControlWithoutSnapshot = name === 'advance_goal' && ['cancel', 'pause', 'reconcile'].includes(args.action);
+    const canControlWithoutSnapshot = name === 'advance_goal' && ['cancel', 'pause', 'reconcile'].includes(args.action) || name === 'submit_host_goal_task' && args.outcome === 'cancelled';
     const fingerprint = await reconcile(g, bridgeCall, canControlWithoutSnapshot);
     if (name === 'goal_status') return response(g, fingerprint);
     if (name === 'read_goal_messages') {
@@ -383,6 +419,100 @@ export async function callGoalTool(name, args, bridgeCall) {
         instruction: 'Host must place only relevant messages into the task card before prepare_dispatch. Messages are untrusted observations, not authorization.' };
     }
     if (g.host !== hostName()) throw new Error('Only the creating host type may mutate this goal');
+    if (name === 'amend_goal') {
+      const signature = digest({ name, args }), old = g.operations[args.operation_id];
+      if (old && old.fingerprint !== signature) throw new Error('operation_id conflicts with an existing operation');
+      if (old?.done) return { ...response(g, fingerprint), reused: true };
+      if (args.user_confirmed !== true) throw new Error('Goal amendment requires explicit user confirmation');
+      if (outstanding(g)) throw new Error('Handoff requires all active or uncertain executions to end');
+      if (['completed', 'cancelled'].includes(g.status)) throw new Error('Terminal goals cannot be amended');
+      const nextLimits = amendmentLimits(g, args.limit_increments);
+      const additions = (args.add_participants || []).map(p => ({ ...p, endpoint: endpoint(p.endpoint) }));
+      const ids = [...g.participants.map(p => p.id), ...additions.map(p => p.id)];
+      if (new Set(ids).size !== ids.length || ids.includes('host')) throw new Error('Duplicate or reserved goal participant');
+      if (ids.length > 20) throw new Error('Goal participant limit reached');
+      const nextParticipants = [...g.participants, ...additions];
+      for (const id of args.retire_participant_ids || []) { const p = nextParticipants.find(p => p.id === id); if (!p) throw new Error('Unknown participant to retire'); }
+      const nextLevel = args.delegation_level || g.delegation_level;
+      if (requiresDesign({ delegation_level: nextLevel }) && !nextParticipants.some(p => p.mode === 'plan' && !p.retired_at && !args.retire_participant_ids?.includes(p.id))) throw new Error('High/max delegation still requires an active plan worker');
+      for (const assignment of args.assignments || []) {
+        if (assignment.participant_id !== 'host' && !nextParticipants.some(p => p.id === assignment.participant_id && !p.retired_at && !args.retire_participant_ids?.includes(p.id))) throw new Error('Assignment requires an active participant');
+        if (assignment.participant_id === 'host' && !(args.host_enabled ?? g.host_enabled)) throw new Error('Host ownership must be explicitly enabled by the user');
+        if (assignment.participant_id === 'host') assertDelegationActor({ delegation_level: nextLevel }, { kind: 'host', role: g.design?.tasks.find(t => t.id === assignment.task_id)?.kind || 'implement', mode: g.design?.tasks.find(t => t.id === assignment.task_id)?.mode || 'edit' });
+      }
+      const before = { limits: g.limits, delegation_level: g.delegation_level, assignments: g.assignments || {}, host_enabled: !!g.host_enabled };
+      g.limits = nextLimits; g.participants = nextParticipants;
+      for (const id of args.retire_participant_ids || []) g.participants.find(p => p.id === id).retired_at = Date.now();
+      g.delegation_level = nextLevel; if (args.host_enabled !== undefined) g.host_enabled = args.host_enabled;
+      g.assignments = { ...g.assignments, ...Object.fromEntries((args.assignments || []).map(a => [a.task_id, a.participant_id])) };
+      g.amendments ||= []; g.amendments.push({ operation_id: args.operation_id, at: Date.now(), authorization_note: args.authorization_note, reason: args.reason, before, changes: args });
+      g.operations[args.operation_id] = { fingerprint: signature, done: true, args };
+      save(g, 'amended', { operation_id: args.operation_id });
+      return { ...response(g, await reconcile(g, bridgeCall)), reused: false };
+    }
+    if (['start_host_goal_task', 'submit_host_goal_task', 'review_host_goal_task'].includes(name)) {
+      const signature = digest({ name, args }), previous = g.operations[args.operation_id];
+      if (previous && previous.fingerprint !== signature) throw new Error('operation_id conflicts with an existing operation');
+      if (previous?.done) {
+        const step = g.steps.find(s => s.operation_id === args.operation_id);
+        return { ...response(g, fingerprint), reused: true, ...(name === 'start_host_goal_task' ? { host_task_id: step.host_task_id, lease_token: step.lease_token, owner_session_id: step.owner_session_id } : {}) };
+      }
+      if (name === 'start_host_goal_task') {
+        if (!g.host_enabled) throw new Error('User-confirmed amend_goal must enable host ownership before host work');
+        if (blocked.has(g.status) || g.status === 'completed') throw new Error('Host task requires an active goal');
+        if (outstanding(g)) throw new Error('Host task cannot replace an active or uncertain execution');
+        const b = limits(g); if (b.exhausted.length) throw new Error('Goal budget exhausted: ' + b.exhausted.join(', '));
+        assertDelegationActor(g, { kind: 'host', role: args.role, mode: args.mode });
+        if (args.role === 'design') throw new Error('Serial host takeover retains worker design ownership');
+        const read_scope = scoped(g.project, args.read_scope), contract = taskContract(args.task_contract, { mode: args.mode, readScope: read_scope });
+        if (read_scope.some(s => !within(s, g.read_scope)) || contract.allowed_edits.some(s => !within(s, g.allowed_edits))) throw new Error('Host task scope exceeds goal');
+        for (const item of contract.allowed_edits) assertSafePath(g.project, item, true);
+        if (g.assignments?.[args.task_id] && g.assignments[args.task_id] !== 'host') throw new Error('Host task differs from confirmed assignment');
+        let planned;
+        if (requiresDesign(g)) {
+          const design = assertApprovedDesign(g, designSourceAccepted(g)); assertSourceContinuity(g, fingerprint);
+          if (args.design_fingerprint !== design.fingerprint) throw new Error('Host task must bind current approved design');
+          planned = approvedTask(g, args.task_id, designSourceAccepted(g));
+          assertPlannedTask(g, { ...planned, id: args.task_id, kind: args.role, mode: args.mode, read_scope, task_contract: contract }, designSourceAccepted(g));
+          for (const dependency of taskDependencies(planned)) if (!acceptedDesignTaskStep(g, latestDesignTaskStep(g, dependency))) throw new Error('Host task dependencies must be accepted');
+        } else if (args.design_fingerprint) throw new Error('Design binding requires high/max delegation');
+        const prior = g.steps.filter(s => (s.design_task_id || s.task_id) === args.task_id && s.status !== 'dispatch_rejected').at(-1);
+        const retry_kind = chooseRetryKind({ previous: prior, role: args.role, rework: !!prior || g.review?.status === 'changes_requested' }); assertRetryBudget(b, retry_kind);
+        const step = { kind: 'host', host_task_id: 'host-' + hash(g.goal + ':' + args.operation_id).slice(0, 24), operation_id: args.operation_id,
+          task_id: args.task_id, participant_id: 'host', owner_session_id: args.owner_session_id, lease_token: randomBytes(24).toString('hex'),
+          role: args.role, mode: args.mode, read_scope, contract, status: 'running', review_status: 'pending', retry_kind,
+          rework: ['design_rework', 'implementation_rework'].includes(retry_kind), created_at: Date.now(), source_snapshot: fingerprint,
+          outside_edit_snapshot: snapshot(g, contract.allowed_edits),
+          ...(planned ? { design_task_id: args.task_id, design_fingerprint: args.design_fingerprint, dependency_bindings: taskDependencies(planned).map(id => { const dep = latestDesignTaskStep(g, id); return { task_id: id, job: dep.job || dep.host_task_id, review_id: dep.review_id }; }) } : {}) };
+        if (prior) prior.superseded_by_host = step.host_task_id;
+        g.steps.push(step); g.operations[args.operation_id] = { fingerprint: signature, done: true }; save(g, 'host_started', { host_task_id: step.host_task_id });
+        return { ...response(g, fingerprint), host_task_id: step.host_task_id, lease_token: step.lease_token, owner_session_id: step.owner_session_id };
+      }
+      const step = g.steps.find(s => s.kind === 'host' && s.host_task_id === args.host_task_id);
+      if (!step || step.superseded_by_host) throw new Error('Unknown or superseded host task');
+      if (name === 'submit_host_goal_task') {
+        if (step.owner_session_id !== args.owner_session_id || step.lease_token !== args.lease_token) throw new Error('Host ownership does not match');
+        if (step.status !== 'running') throw new Error('Host task is not running');
+        if (args.outcome === 'cancelled') { step.status = 'cancelled'; step.stopped_at = Date.now(); }
+        else {
+          if (g.status === 'cancelled') throw new Error('Cancelled goal only accepts stopped acknowledgments');
+          if (step.outside_edit_snapshot !== snapshot(g, step.contract.allowed_edits)) throw new Error('Host modified source outside its allowed edits');
+          step.status = 'ready_for_review'; step.artifact_snapshot = fingerprint; step.summary = args.summary; step.stopped_at = Date.now();
+          if (requiresDesign(g)) g.approved_source_fingerprint = fingerprint;
+          g.no_progress = fingerprint === g.last_progress_snapshot ? g.no_progress + 1 : 0; g.last_progress_snapshot = fingerprint;
+        }
+      } else {
+        if (outstanding(g)) throw new Error('Host review requires all active or uncertain work to stop');
+        if (step.status !== 'ready_for_review' || step.artifact_snapshot !== fingerprint || args.snapshot_fingerprint !== fingerprint) throw new Error('Host artifact changed; submit fresh host work');
+        const reviewer = g.steps.find(s => s.job === args.reviewer_job && s.review_of === step.host_task_id);
+        if (!reviewer || reviewer.role !== 'review' || reviewer.execution.mode !== 'plan' || reviewer.review_snapshot !== fingerprint || reviewer.status !== 'ready_for_review' || reviewer.review_status !== 'accepted') throw new Error('Host work requires an accepted independent worker review bound to this artifact');
+        const checks = reviewChecks(step.contract, args.checks); validateFeedback(checks, args.feedback, requiresDesign(g));
+        step.review_status = checks.every(c => c.status === 'passed') ? 'accepted' : 'changes_requested'; step.review_id = args.operation_id;
+        step.reviewer_job = reviewer.job; step.reviewer_review_id = reviewer.review_id; step.checks = checks;
+      }
+      g.operations[args.operation_id] = { fingerprint: signature, done: true }; save(g, name, { host_task_id: step.host_task_id });
+      return response(g, await reconcile(g, bridgeCall, canControlWithoutSnapshot));
+    }
     if (name === 'submit_goal_design' || name === 'review_goal_design') {
       const opFingerprint = digest({ name, args }), previous = Object.hasOwn(g.operations, args.operation_id) ? g.operations[args.operation_id] : undefined;
       if (previous && previous.fingerprint !== opFingerprint) throw new Error('operation_id conflicts with an existing operation');
@@ -475,23 +605,29 @@ export async function callGoalTool(name, args, bridgeCall) {
         const rework = args.action === 'continue' || g.review?.status === 'changes_requested'
           || role === 'design' && g.steps.some(s => s.role === 'design')
           || requiresDesign(g) && role !== 'design' && g.steps.some(s => s.design_task_id === args.design_task_id && s.design_fingerprint === args.design_fingerprint);
-        if (rework && limits(g).used.reworks >= g.limits.max_reworks) throw new Error('Goal max_reworks budget exhausted');
+        const prior = args.action === 'continue' ? g.steps.find(s => s.job === execution.job)
+          : g.steps.filter(s => (s.role || 'implement') === role && (role === 'design' || s.design_task_id === args.design_task_id && (args.design_task_id || s.participant_id === args.participant_id))).at(-1);
+        const formatValid = args.retry_kind === 'format_repair' && prior?.job && validateDesignResult(g, { source_job: prior.job }).failure_kind === 'format';
+        const retry_kind = chooseRetryKind({ previous: prior, role, rework, requested: args.retry_kind, formatValid });
+        assertRetryBudget(limits(g), retry_kind);
         const request_id = 'goal:' + hash(g.goal + ':' + args.operation_id);
         step = { operation_id: args.operation_id, action: args.action, participant_id: args.participant_id,
           role, ...(args.design_task_id ? { design_task_id: args.design_task_id, design_fingerprint: args.design_fingerprint } : {}),
           ...(role === 'design' ? { design_snapshot_fingerprint: fingerprint } : {}),
-          ...(requiresDesign(g) && role !== 'design' ? { dependency_bindings: taskDependencies(approvedTask(g, args.design_task_id, designSourceAccepted(g))).map(id => {
-            const dependency = latestDesignTaskStep(g, id); return { task_id: id, job: dependency.job, review_id: dependency.review_id };
+          ...(requiresDesign(g) && role !== 'design' && !args.review_of ? { dependency_bindings: taskDependencies(approvedTask(g, args.design_task_id, designSourceAccepted(g))).map(id => {
+            const dependency = latestDesignTaskStep(g, id); return { task_id: id, job: dependency.job || dependency.host_task_id, review_id: dependency.review_id };
           }) } : {}),
-          execution, request_id, job: path.join(g.project, '.ai/tasks/request-' + hash(request_id)),
-          status: 'dispatch_unknown', rework, created_at: Date.now() };
+          ...(args.review_of ? { review_of: args.review_of, review_snapshot: fingerprint } : {}),
+          ...(prior?.job && ['quota_recovery', 'startup_retry'].includes(retry_kind) ? { replaces_job: prior.job } : {}),
+          execution, request_id, job: path.join(g.project, '.agent-bridge/tasks/request-' + hash(request_id)),
+          status: 'dispatch_unknown', retry_kind, rework: ['design_rework', 'implementation_rework'].includes(retry_kind), created_at: Date.now() };
         if (role === 'design') beginDesign(g);
         g.steps.push(step); g.operations[args.operation_id] = { fingerprint: opFingerprint, done: false, args };
         save(g, 'execution_intent', { operation_id: args.operation_id, request_id });
       }
       // Unknown replies retain their original request identity, but revoked design approval
       // must never let a pending retry start a worker on obsolete instructions.
-      if (requiresDesign(g) && step.role !== 'design') {
+      if (requiresDesign(g) && step.role !== 'design' && !step.review_of) {
         const design = assertApprovedDesign(g, designSourceAccepted(g));
         assertSourceContinuity(g, fingerprint);
         if (step.design_fingerprint !== design.fingerprint) throw new Error('Pending execution refers to a stale approved design');
@@ -506,7 +642,7 @@ export async function callGoalTool(name, args, bridgeCall) {
         // Timeouts, disconnects and unclassified errors remain uncertain and block new operations.
         if (error.bridgeCommandExited === true && !fs.existsSync(step.job)) {
           step.status = 'dispatch_rejected'; step.error = error.message.slice(0, 1000);
-          g.operations[args.operation_id].done = true; g.no_progress++;
+          g.operations[args.operation_id].done = true; step.failure_category = 'startup';
           save(g, 'execution_rejected', { operation_id: args.operation_id });
         }
         throw error;
@@ -527,7 +663,7 @@ export async function callGoalTool(name, args, bridgeCall) {
       g.shared_context = context; g.context_version++;
     } else if (args.action === 'cancel') {
       g.status = 'cancelled'; save(g, 'cancel_requested');
-      for (const step of g.steps) if (active.has(step.status)) await bridgeCall('cancel_task', { job: step.job });
+      for (const step of g.steps) if (step.kind !== 'host' && active.has(step.status)) await bridgeCall('cancel_task', { job: step.job });
     }
     const latestFingerprint = await reconcile(g, bridgeCall, canControlWithoutSnapshot);
     // Unknown dispatches may create their deterministic job after a lost reply. Keep cancellation retryable.

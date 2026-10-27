@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import { recoveryLimitProperties, retryKindSchema, goalBudget, chooseRetryKind, assertRetryBudget, applyFailureEvidence, amendmentLimits } from './goal-budgets.mjs';
+import { validateDesignResult, designTaskInstructions } from './design-validation.mjs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { hostName, endpoint } from './destination.mjs';
@@ -36,14 +38,14 @@ export const parallelSchemas = {
   create_parallel_goal: object({ project: text(4096), goal_id: id, objective: text(), context: text(), read_scope: paths, allowed_edits: paths, delegation_level: delegationLevelSchema,
     acceptance_criteria: contractSchema.properties.acceptance_criteria,
     participants: { type: 'array', minItems: 2, maxItems: 32, items: object({ id, kind: { type: 'string', enum: ['host', 'worker'] }, ...workerProperties }, ['id', 'kind']) },
-    limits: object({ max_steps: integer(1), max_reworks: integer(0), max_no_progress: integer(1), timeout_seconds: integer(1, 2592000),
+    limits: object({ ...recoveryLimitProperties, max_steps: integer(1), max_reworks: integer(0), max_no_progress: integer(1), timeout_seconds: integer(1, 2592000),
       max_parallel_total: integer(1, 32), max_parallel_workers: integer(1, 31) }, ['max_steps', 'max_reworks', 'max_no_progress', 'max_parallel_total', 'max_parallel_workers']),
   }, ['project', 'goal_id', 'objective', 'context', 'read_scope', 'allowed_edits', 'acceptance_criteria', 'participants', 'limits']),
   plan_goal_tasks: object({ goal: text(4096), operation_id: opId, plan_version: integer(0, 1000), design_fingerprint: fingerprintSchema, tasks: { type: 'array', minItems: 1, maxItems: 100, items: object({
     id, kind: taskRoleSchema, depends_on: { type: 'array', maxItems: 100, items: id },
     read_scope: paths, mode: modeSchema, task_contract: contractSchema, review_of: id,
   }, ['id', 'kind', 'depends_on', 'read_scope', 'mode', 'task_contract']) } }, ['goal', 'operation_id', 'plan_version', 'tasks']),
-  claim_goal_task: object({ goal: text(4096), operation_id: opId, task_id: id, participant_id: id, owner_session_id: text(200) }, ['goal', 'operation_id', 'task_id', 'participant_id', 'owner_session_id']),
+  claim_goal_task: object({ goal: text(4096), operation_id: opId, task_id: id, participant_id: id, owner_session_id: text(200), retry_kind: retryKindSchema }, ['goal', 'operation_id', 'task_id', 'participant_id', 'owner_session_id']),
   start_goal_task: object({ ...ownerProperties, execution: executionSchema }, ownerRequired),
   submit_goal_task: object({ ...ownerProperties, summary: text(12000), outcome: { type: 'string', enum: ['completed', 'cancelled'] } }, [...ownerRequired, 'summary']),
   review_goal_task: object({ goal: text(4096), operation_id: opId, task_id: id, attempt_id: id, artifact_fingerprint: fingerprintSchema,
@@ -94,7 +96,7 @@ function canonicalProject(value) {
 function scopePath(value) {
   if (path.isAbsolute(value) || value.includes('\\') || value.includes('\0')) throw new Error('Scope must use relative project paths');
   const normalized = path.posix.normalize(value);
-  if (normalized === '..' || normalized.startsWith('../') || normalized.split('/').some(part => part === '.ai' || part === '.git')) throw new Error('Scope escapes the project or reserved metadata');
+  if (normalized === '..' || normalized.startsWith('../') || normalized.split('/').some(part => part === '.agent-bridge' || part === '.git')) throw new Error('Scope escapes the project or reserved metadata');
   return normalized;
 }
 function scopes(project, values) {
@@ -112,10 +114,13 @@ function scopes(project, values) {
 function location(value) {
   if (!path.isAbsolute(value)) throw new Error('goal must be absolute');
   const normalized = path.normalize(value); const dir = path.basename(normalized) === 'goal.json' ? path.dirname(normalized) : normalized;
-  if (path.basename(path.dirname(dir)) !== 'goals' || path.basename(path.dirname(path.dirname(dir))) !== '.ai') throw new Error('Invalid goal path');
+  if (path.basename(path.dirname(dir)) === 'goals' && path.basename(path.dirname(path.dirname(dir))) === '.ai') {
+    throw new Error('Legacy .ai goal: use the previous Agent Bridge version to finish or cancel it. New goals use .agent-bridge; do not rename the old directory.');
+  }
+  if (path.basename(path.dirname(dir)) !== 'goals' || path.basename(path.dirname(path.dirname(dir))) !== '.agent-bridge') throw new Error('Invalid goal path');
   const project = path.dirname(path.dirname(path.dirname(dir)));
   if (canonicalProject(project) !== project) throw new Error('Goal project must be canonical');
-  for (const item of [path.join(project, '.ai'), path.join(project, '.ai/goals'), dir]) {
+  for (const item of [path.join(project, '.agent-bridge'), path.join(project, '.agent-bridge/goals'), dir]) {
     if (fs.lstatSync(item).isSymbolicLink() || !fs.statSync(item).isDirectory()) throw new Error('Goal path symlinks are forbidden');
   }
   const g = read(path.join(dir, 'goal.json'));
@@ -160,15 +165,8 @@ function save(g, event, data = {}) {
   g.updated_at = now(); g.events.push({ sequence: g.events.length + 1, at: g.updated_at, event, ...data });
   atomic(path.join(g.goal, 'goal.json'), g);
 }
-function budget(g) {
-  const used = { steps: g.attempts.length, reworks: g.attempts.filter(a => a.rework).length,
-    no_progress: g.tasks.reduce((sum, t) => sum + t.no_progress, 0) + (g.design_no_progress || 0), seconds: Math.floor((now() - g.created_at) / 1000) };
-  const exhausted = [];
-  if (used.steps >= g.limits.max_steps) exhausted.push('max_steps');
-  if (used.no_progress >= g.limits.max_no_progress) exhausted.push('max_no_progress');
-  if (g.limits.timeout_seconds && used.seconds >= g.limits.timeout_seconds) exhausted.push('timeout_seconds');
-  return { used, limits: g.limits, exhausted };
-}
+function budget(g) { return goalBudget(g, g.attempts.map(a => ({ ...a, role: task(g, a.task_id).kind })), g.tasks.reduce((sum, t) => sum + t.no_progress, 0) + (g.design_no_progress || 0)); }
+
 function capacity(g) {
   const active = g.attempts.filter(a => holding.has(a.status));
   return { total: active.length, workers: active.filter(a => a.kind === 'worker').length,
@@ -272,8 +270,9 @@ function observedSnapshot(g, tolerate = false) {
 function response(g, fingerprint = g.snapshot_error ? null : snapshot(g)) {
   refreshStatus(g, fingerprint);
   return { schema: 2, goal: g.goal, goal_id: g.goal_id, project: g.project, host: g.host, objective: g.objective, status: g.status,
-    ...delegationState(g),
+    ...delegationState(g), ...(requiresDesign(g) ? { design_instructions: designTaskInstructions(g) } : {}),
     plan_version: g.plan_version, context_version: g.context_version, context: g.shared_context, participants: g.participants,
+    amendments: g.amendments || [], assignments: g.assignments || {},
     acceptance_criteria: g.acceptance_criteria, read_scope: g.read_scope, allowed_edits: g.allowed_edits,
     snapshot_fingerprint: fingerprint, snapshot_error: g.snapshot_error || null, review: g.review, capacity: capacity(g), budget: budget(g),
     tasks: g.tasks.map(({ contract: task_contract, outcomes, ...t }) => ({ ...t, task_contract })),
@@ -294,13 +293,15 @@ function identities(g, a, state) {
 async function statusUpdates(g, bridgeCall) {
   return Promise.all(g.attempts.filter(a => a.kind === 'worker' && a.job && a.status !== 'dispatch_rejected').map(async a => {
     if (!fs.existsSync(path.join(a.job, 'state.json'))) return null;
-    const state = await bridgeCall('task_status', { job: a.job }); identities(g, a, state); return { id: a.id, state };
+    const state = await bridgeCall('task_status', { job: a.job }); identities(g, a, state);
+    if (task(g, a.task_id).kind === 'design' && !fs.existsSync(path.join(a.job, 'goal-link.json'))) atomic(path.join(a.job, 'goal-link.json'), { goal: g.goal, role: 'design', task_id: a.task_id, participant: a.participant_id });
+    return { id: a.id, state };
   }));
 }
 function applyStatuses(g, updates) {
   for (const update of updates.filter(Boolean)) {
     const a = attempt(g, update.id); const state = update.state; const t = task(g, a.task_id);
-    a.worker_status = state.status; a.worker_review_status = state.quality?.acceptanceStatus || state.review?.status || 'pending';
+    a.worker_status = state.status; applyFailureEvidence(a, state); a.worker_review_status = state.quality?.acceptanceStatus || state.review?.status || 'pending';
     a.worker_review_id = state.review?.id || null;
     if (['submitted', 'reviewed', 'integrated', 'changes_requested', 'superseded'].includes(a.status)) continue;
     if (bridgeActive.has(state.status)) a.status = g.control === 'cancelled' ? 'cancelling' : state.status === 'orphaned' ? 'orphaned' : 'running';
@@ -335,8 +336,8 @@ async function create(args) {
   if (args.limits.max_parallel_workers > args.limits.max_parallel_total) throw new Error('Worker capacity cannot exceed total capacity');
   if (requiresDesign(args) && !args.participants.some(p => p.kind === 'worker' && p.mode === 'plan')) throw new Error('high/max delegation requires a read-only plan worker for design');
   const contract = { ...args, project, read_scope, allowed_edits, participants: args.participants.map(p => p.kind === 'worker' ? { ...p, endpoint: endpoint(p.endpoint) } : p) };
-  for (const dir of [path.join(project, '.ai'), path.join(project, '.ai/goals'), path.join(project, '.ai/goals', args.goal_id)]) directory(dir);
-  const goal = path.join(project, '.ai/goals', args.goal_id);
+  for (const dir of [path.join(project, '.agent-bridge'), path.join(project, '.agent-bridge/goals'), path.join(project, '.agent-bridge/goals', args.goal_id)]) directory(dir);
+  const goal = path.join(project, '.agent-bridge/goals', args.goal_id);
   return lock(goal, async () => {
     if (fs.existsSync(path.join(goal, 'goal.json'))) { const g = location(goal); if (g.contract_fingerprint !== digest(contract)) throw new Error('goal_id conflicts with the existing contract'); return { ...response(g), reused: true }; }
     let base; try { base = inspectProject(project); } catch (error) { throw new Error(error.message + '; use create_goal for a serial goal, or first prepare a clean Git project. Existing changes were preserved.'); }
@@ -432,7 +433,7 @@ async function launch(goal, args, bridgeCall) {
       a.status = 'running'; a.started_at = now(); t.status = 'running'; g.operations.find(o => o.id === args.operation_id).done = true;
       save(g, 'host_started', { attempt_id: a.id }); return response(g);
     }
-    a.execution ||= args.execution; a.request_id ||= 'parallel:' + hash(g.goal + ':' + a.id); a.job ||= path.join(a.workspace.path, '.ai/tasks/request-' + hash(a.request_id));
+    a.execution ||= args.execution; a.request_id ||= 'parallel:' + hash(g.goal + ':' + a.id); a.job ||= path.join(a.workspace.path, '.agent-bridge/tasks/request-' + hash(a.request_id));
     a.start_operation_id = args.operation_id; a.launch_pid = process.pid; a.callback_finished = false; a.status = 'dispatch_unknown'; t.status = 'running';
     pending = { execution: a.execution, request_id: a.request_id, job: a.job, attempt_id: a.id };
     save(g, 'dispatch_intent', { attempt_id: a.id, request_id: a.request_id }); return null;
@@ -446,9 +447,10 @@ async function launch(goal, args, bridgeCall) {
     a.callback_finished = true;
     if (failure) {
       a.error = failure.message.slice(0, 1000);
-      if (failure.bridgeCommandExited === true && !fs.existsSync(a.job)) { a.status = 'dispatch_rejected'; t.status = 'failed'; op.done = true; }
+      if (failure.bridgeCommandExited === true && !fs.existsSync(a.job)) { a.status = 'dispatch_rejected'; a.failure_category = 'startup'; t.status = 'failed'; op.done = true; }
     } else {
       if (answer.job !== a.job) throw new Error('Bridge returned a different job identity');
+      if (t.kind === 'design' && !fs.existsSync(path.join(a.job, 'goal-link.json'))) atomic(path.join(a.job, 'goal-link.json'), { goal: g.goal, role: 'design', task_id: a.task_id, participant: a.participant_id });
       a.worker_status = answer.status; a.status = g.control === 'cancelled' ? 'cancelling' : bridgeActive.has(answer.status) ? 'running' : 'worker_ended'; op.done = true;
     }
     save(g, failure ? 'dispatch_uncertain' : 'dispatch_returned', { attempt_id: a.id }); return response(g);
@@ -469,7 +471,7 @@ async function cancelWorkers(goal, bridgeCall) {
 
 export async function callParallelGoalTool(name, args, bridgeCall) {
   const schema = parallelSchemas[name] || sharedSchemas[name];
-  if (!schema || name === 'create_goal') throw new Error('Unknown parallel goal tool');
+  if (!schema || ['create_goal', 'start_host_goal_task', 'submit_host_goal_task', 'review_host_goal_task'].includes(name)) throw new Error('Unknown parallel goal tool');
   validateValue(args, schema, 'arguments'); invocationTools.set(args, name);
   if (name === 'create_parallel_goal') return create(args);
   const tolerateSnapshotFailure = name === 'advance_goal' && ['cancel', 'pause', 'reconcile'].includes(args.action) || name === 'submit_goal_task' && args.outcome === 'cancelled';
@@ -517,6 +519,36 @@ export async function callParallelGoalTool(name, args, bridgeCall) {
       if (name === 'claim_goal_task') return claimResult(g, attempt(g, previous.attempt_id), true);
       return { ...response(g, fp), reused: true };
     }
+    if (name === 'amend_goal') {
+      if (args.user_confirmed !== true) throw new Error('Goal amendment requires explicit user confirmation');
+      designQuiescent(g);
+      if (g.status === 'completed' || g.control === 'cancelled') throw new Error('Terminal goals cannot be amended');
+      if (args.host_enabled === false) throw new Error('Parallel goals retain their host participant');
+      const nextLimits = amendmentLimits(g, args.limit_increments);
+      const additions = (args.add_participants || []).map(p => ({ ...p, kind: 'worker', endpoint: endpoint(p.endpoint) }));
+      const ids = [...g.participants.map(p => p.id), ...additions.map(p => p.id)];
+      if (new Set(ids).size !== ids.length || additions.some(p => p.id === 'host')) throw new Error('Duplicate or reserved goal participant');
+      if (ids.length > 32) throw new Error('Goal participant limit reached');
+      const nextParticipants = [...g.participants, ...additions];
+      for (const id of args.retire_participant_ids || []) { const p = nextParticipants.find(p => p.id === id); if (!p || p.kind === 'host') throw new Error('Unknown participant or reserved host retirement'); }
+      const nextLevel = args.delegation_level || g.delegation_level;
+      if (requiresDesign({ delegation_level: nextLevel }) && !nextParticipants.some(p => p.kind === 'worker' && p.mode === 'plan' && !p.retired_at && !args.retire_participant_ids?.includes(p.id))) throw new Error('High/max delegation still requires an active plan worker');
+      for (const assignment of args.assignments || []) {
+        const p = nextParticipants.find(p => p.id === assignment.participant_id && !p.retired_at && !args.retire_participant_ids?.includes(p.id));
+        if (!p) throw new Error('Assignment requires an active participant');
+        const t = task(g, assignment.task_id);
+        if (t.status === 'integrated' || t.status === 'superseded') throw new Error('Cannot reassign an integrated or superseded task');
+        assertDelegationActor({ delegation_level: nextLevel }, { kind: p.kind, role: t.kind, mode: t.mode });
+        if (t.review_of && p.kind !== 'worker') throw new Error('Independent review requires a worker');
+        if (p.kind === 'worker' && p.mode !== t.mode) throw new Error('Assignment participant mode differs from task');
+      }
+      const before = { limits: g.limits, delegation_level: g.delegation_level, assignments: g.assignments || {} };
+      g.limits = nextLimits; g.participants = nextParticipants; g.delegation_level = nextLevel;
+      for (const id of args.retire_participant_ids || []) g.participants.find(p => p.id === id).retired_at = now();
+      g.assignments = { ...g.assignments, ...Object.fromEntries((args.assignments || []).map(a => [a.task_id, a.participant_id])) };
+      g.amendments ||= []; g.amendments.push({ operation_id: args.operation_id, at: now(), authorization_note: args.authorization_note, reason: args.reason, before, changes: args });
+      register(g, args, { done: true }); save(g, 'amended'); return response(g, fp);
+    }
     if (name === 'submit_goal_design') {
       writable(g); designQuiescent(g); checkIntegrationSource(g);
       const a = g.attempts.find(item => item.job === args.source_job);
@@ -551,7 +583,10 @@ export async function callParallelGoalTool(name, args, bridgeCall) {
       writable(g);
       if (!previous) {
         const b = budget(g); if (b.exhausted.length) throw new Error('Goal budget exhausted: ' + b.exhausted.join(', '));
-        const t = task(g, args.task_id); const p = participants(g, args.participant_id); const prior = latest(g, t);
+        const t = task(g, args.task_id); const p = participants(g, args.participant_id);
+        if (p.retired_at) throw new Error('Participant is retired');
+        if (g.assignments?.[t.id] && g.assignments[t.id] !== p.id) throw new Error('Participant differs from the confirmed task assignment');
+        const prior = latest(g, t);
         assertDelegationActor(g, { kind: p.kind, role: t.kind, mode: t.mode }); assertDesignTask(g, t);
         if (t.kind === 'design') designQuiescent(g);
         const stoppedDesign = t.kind === 'design' && ['worker_ended', 'submitted', 'reviewed', 'integrated'].includes(prior?.status) && endedBridge.has(prior.worker_status);
@@ -567,11 +602,14 @@ export async function callParallelGoalTool(name, args, bridgeCall) {
         })) throw new Error('Task edit scope overlaps another unintegrated writer; integrate or reject that artifact first');
         const c = capacity(g); if (c.total >= c.max_total || p.kind === 'worker' && c.workers >= c.max_workers) throw new Error('Goal parallel capacity is full');
         const rework = !!prior || !!g.rework_required || t.kind === 'design' && g.attempts.some(item => task(g, item.task_id).kind === 'design');
-        if (rework && b.used.reworks >= g.limits.max_reworks) throw new Error('Goal rework budget exhausted');
+        const previousAttempt = t.kind === 'design' ? g.attempts.filter(item => task(g, item.task_id).kind === 'design').at(-1) : prior;
+        const formatValid = args.retry_kind === 'format_repair' && previousAttempt?.job && validateDesignResult(g, { source_job: previousAttempt.job }).failure_kind === 'format';
+        const retry_kind = chooseRetryKind({ previous: previousAttempt, role: t.kind, rework, requested: args.retry_kind, formatValid });
+        assertRetryBudget(b, retry_kind);
         checkIntegrationSource(g);
         const inputArtifacts = artifactInputs(g, t); const source = t.review_of ? latest(g, task(g, t.review_of)) : null;
         a = { id: 'attempt-' + hash(g.goal + ':' + args.operation_id).slice(0, 24), task_id: t.id, participant_id: p.id, kind: p.kind,
-          owner_session_id: args.owner_session_id, lease_token: randomBytes(24).toString('hex'), status: 'workspace_pending', rework,
+          owner_session_id: args.owner_session_id, lease_token: randomBytes(24).toString('hex'), status: 'workspace_pending', retry_kind, rework: ['design_rework', 'implementation_rework'].includes(retry_kind),
           created_at: now(), context_version: g.context_version, source_fingerprint: g.integration_fingerprint,
           dependencies: t.depends_on.map(id => ({ task_id: id, artifact_fingerprint: latest(g, task(g, id)).artifact.fingerprint })),
           input_artifacts: inputArtifacts.map(item => item.fingerprint), input_artifact_fingerprint: source?.artifact.fingerprint || null };
@@ -581,7 +619,7 @@ export async function callParallelGoalTool(name, args, bridgeCall) {
       // Workspace creation is local and idempotent. A crash retains the slot and exact claim identity.
       const t = task(g, a.task_id); const artifacts = a.input_artifacts.map(fp => { const item = g.attempts.find(item => item.artifact?.fingerprint === fp); if (!item) throw new Error('Missing frozen input artifact'); return item.artifact; });
       try { a.workspace = createWorkspace({ project: g.project, goal: g.goal, workspace_id: a.id, base_revision: g.base.base_revision, input_artifacts: artifacts }); }
-      catch (error) { a.status = 'failed'; a.error = error.message.slice(0, 1000); t.status = 'failed'; g.operations.find(o => o.id === args.operation_id).done = true; save(g, 'workspace_failed', { attempt_id: a.id }); throw error; }
+      catch (error) { a.status = 'failed'; a.failure_category = 'startup'; a.error = error.message.slice(0, 1000); t.status = 'failed'; g.operations.find(o => o.id === args.operation_id).done = true; save(g, 'workspace_failed', { attempt_id: a.id }); throw error; }
       if (t.kind === 'design') a.design_workspace_snapshot = snapshotWorkspace(a.workspace, ['.']);
       a.status = 'reserved'; g.operations.find(o => o.id === args.operation_id).done = true; save(g, 'workspace_ready', { attempt_id: a.id }); return claimResult(g, a, false);
     }

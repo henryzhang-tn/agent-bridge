@@ -17,7 +17,7 @@ function fixture(t, limits = {}) {
   const states = new Map();
   const bridge = async (name, args) => {
     if (name === 'dispatch_task' || name === 'continue_task') {
-      const job = path.join(project, '.ai/tasks/request-' + hash(args.request_id));
+      const job = path.join(project, '.agent-bridge/tasks/request-' + hash(args.request_id));
       if (!states.has(job)) {
         launched++; fs.mkdirSync(job, { recursive: true }); fs.writeFileSync(path.join(job, 'state.json'), '{}');
         states.set(job, { job, requestId: args.request_id, worker: args.worker, provider: args.provider, model: args.model,
@@ -38,8 +38,25 @@ function fixture(t, limits = {}) {
     task_contract: { complexity: 'standard', context: 'fixture', allowed_edits: [], preserve: [], integration: 'host validation', acceptance_criteria: criteria } });
   return { project, call, make, execution, states, launchCount: () => launched, loseReply: () => { loseReply = true; } };
 }
+test('reading a legacy serial goal explains how to finish it without changing its files', async t => {
+  const f = fixture(t), goal = path.join(f.project, '.ai/goals/legacy');
+  const original = '{"schema":1,"status":"running","note":"preserve old goal"}\n';
+  fs.mkdirSync(goal, { recursive: true });
+  fs.writeFileSync(path.join(goal, 'goal.json'), original);
+  for (const location of [goal, path.join(goal, 'goal.json')]) {
+    await assert.rejects(f.call('goal_status', { goal: location }), /Legacy \.ai goal.*previous Agent Bridge version.*do not rename/);
+  }
+  assert.deepEqual(fs.readdirSync(goal), ['goal.json']);
+  assert.equal(fs.readFileSync(path.join(goal, 'goal.json'), 'utf8'), original);
+  assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge')), false);
+  assert.equal(f.launchCount(), 0);
+});
 test('create, dispatch, relay, rework and completion bind exact source content', async t => {
-  const f = fixture(t); const created = await f.make(); const goal = created.goal;
+  const f = fixture(t);
+  fs.mkdirSync(path.join(f.project, '.ai'));
+  fs.writeFileSync(path.join(f.project, '.ai/other-app.json'), '{"owner":"other-app"}\n');
+  const created = await f.make(); const goal = created.goal;
+  assert.equal(path.dirname(goal), path.join(f.project, '.agent-bridge/goals'));
   assert.equal((await f.make()).reused, true);
   const firstArgs = { goal, action: 'dispatch', operation_id: 'first', participant_id: 'impl', execution: f.execution('propose') };
   const first = await f.call('advance_goal', firstArgs);
@@ -58,6 +75,8 @@ test('create, dispatch, relay, rework and completion bind exact source content',
   fs.writeFileSync(path.join(f.project, 'src/a.txt'), 'another');
   assert.notEqual((await f.call('goal_status', { goal })).status, 'completed');
   assert.equal(f.launchCount(), 3);
+  assert.deepEqual(fs.readdirSync(path.join(f.project, '.ai')), ['other-app.json']);
+  assert.equal(fs.readFileSync(path.join(f.project, '.ai/other-app.json'), 'utf8'), '{"owner":"other-app"}\n');
 });
 test('lost replies reconcile existing execution and replays never dispatch twice', async t => {
   const f = fixture(t); const { goal } = await f.make(); f.loseReply();

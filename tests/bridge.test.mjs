@@ -48,7 +48,7 @@ else {
     for (let i = 0; i < extra.length; i += 2) options.set(extra[i], extra[i + 1]);
     const key = JSON.stringify([content, [...options].filter(([k]) => !['--task-file', '--wait', '--request-id'].includes(k))]);
     let preparation = preparations.get(key);
-    if (!preparation && !fs.existsSync(path.join(project, '.ai/zcode-worker.lock'))) {
+    if (!preparation && !fs.existsSync(path.join(project, '.agent-bridge/zcode-worker.lock'))) {
       preparation = await invoke('prepare', ...[...options].flat());
       if (preparation.code !== 0) return preparation;
       preparations.set(key, preparation);
@@ -125,11 +125,11 @@ test('dead supervisor retains the lock while its worker lives; explicit cancel s
   s.updatedAt = Date.now() - 15000; fs.writeFileSync(statePath, JSON.stringify(s));
   const orphan = await f.invoke('status', '--job', job.job);
   assert.equal(orphan.status, 'orphaned');
-  assert.equal(fs.existsSync(path.join(f.project, '.ai/zcode-worker.lock')), true);
+  assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge/zcode-worker.lock')), true);
   assert.match((await f.submit('competing task')).error, /already owns/);
   const cancelled = await f.invoke('cancel', '--job', job.job);
   assert.equal(cancelled.status, 'cancelled', JSON.stringify(cancelled));
-  assert.equal(fs.existsSync(path.join(f.project, '.ai/zcode-worker.lock')), false);
+  assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge/zcode-worker.lock')), false);
   assert.throws(() => process.kill(-s.childPid, 0), { code: 'ESRCH' });
   assert.equal((await f.submit('next task', ['--wait', '2'])).status, 'ready_for_review');
 });
@@ -147,7 +147,7 @@ test('dead supervisor and worker become interrupted without spawning or discardi
   const reused = await f.submit('hang', ['--timeout', '30', '--request-id', 'interrupted-001']);
   assert.equal(reused.reused, true); assert.equal(reused.status, 'interrupted');
   assert.equal(fs.readFileSync(path.join(f.project, 'partial.txt'), 'utf8'), 'preserve me');
-  assert.equal(fs.existsSync(path.join(f.project, '.ai/zcode-worker.lock')), false);
+  assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge/zcode-worker.lock')), false);
 });
 
 test('a terminal job left with a stale lock is reclaimed without rerunning it', async t => {
@@ -157,7 +157,7 @@ test('a terminal job left with a stale lock is reclaimed without rerunning it', 
   const s = JSON.parse(fs.readFileSync(statePath, 'utf8'));
   s.runnerPid = null; s.childPid = null;
   fs.writeFileSync(statePath, JSON.stringify(s));
-  const lock = path.join(f.project, '.ai/zcode-worker.lock');
+  const lock = path.join(f.project, '.agent-bridge/zcode-worker.lock');
   fs.mkdirSync(lock);
   fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ id: s.id, job: s.job }));
   const result = await f.invoke('result', '--job', done.job);
@@ -177,21 +177,26 @@ test('interrupted cancellation retains cancelled status and does not become reco
   await new Promise(resolve => setTimeout(resolve, 150));
   s.updatedAt = Date.now() - 15000; fs.writeFileSync(statePath, JSON.stringify(s));
   assert.equal((await f.invoke('status', '--job', job.job)).status, 'cancelled');
-  assert.equal(fs.existsSync(path.join(f.project, '.ai/zcode-worker.lock')), false);
+  assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge/zcode-worker.lock')), false);
   const reused = await f.submit('hang', ['--timeout', '30', '--request-id', 'cancel-race-001']);
   assert.equal(reused.reused, true); assert.equal(reused.status, 'cancelled');
 });
 
 test('dispatch, recover result and usage; paths are arguments rather than shell code', async t => {
   const f = fixture(t);
+  fs.mkdirSync(path.join(f.project, '.ai'));
+  fs.writeFileSync(path.join(f.project, '.ai/other-app.json'), '{"owner":"other-app"}\n');
   const job = await f.submit('Fix a local fixture', ['--wait', '3']);
   assert.equal(job.status, 'ready_for_review');
+  assert.equal(path.dirname(job.job), path.join(fs.realpathSync(f.project), '.agent-bridge/tasks'));
+  assert.deepEqual(fs.readdirSync(path.join(f.project, '.ai')), ['other-app.json']);
+  assert.equal(fs.readFileSync(path.join(f.project, '.ai/other-app.json'), 'utf8'), '{"owner":"other-app"}\n');
   const result = await f.invoke('result', '--job', job.job);
   assert.equal(result.sessionId, 'sess_fixture');
   assert.deepEqual(result.usage, { inputTokens: 100, outputTokens: 10 });
   assert.match(result.summary, /Tests not run/);
   assert.equal(fs.readFileSync(path.join(f.project, 'produced.txt'), 'utf8'), 'worker edit');
-  assert.equal(fs.existsSync(path.join(f.project, '.ai', 'zcode-worker.lock')), false);
+  assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge', 'zcode-worker.lock')), false);
   assert.equal(fs.statSync(path.join(job.job, 'state.json')).mode & 0o777, 0o600);
   const next = await f.submit('Another task', ['--wait', '2']);
   assert.equal(next.status, 'ready_for_review');
@@ -210,7 +215,7 @@ test('only one worker can own a project; cancellation stops it and unlocks', asy
   }
   const cancelled = await f.invoke('cancel', '--job', job.job);
   assert.equal(cancelled.status, 'cancelled');
-  assert.equal(fs.existsSync(path.join(f.project, '.ai', 'zcode-worker.lock')), false);
+  assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge', 'zcode-worker.lock')), false);
 });
 
 test('timeout cannot be mistaken for successful execution', async t => {
@@ -234,14 +239,29 @@ test('bypass modes and oversized task context are rejected before startup', asyn
   assert.equal(bypass.code, 1); assert.match(bypass.error, /not supported/);
   const large = await f.submit('x'.repeat(24001));
   assert.equal(large.code, 1); assert.match(large.error, /24000/);
-  assert.equal(fs.existsSync(path.join(f.project, '.ai')), false);
+  assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge')), false);
 });
 
 test('metadata cannot be redirected through a project symlink', async t => {
   const f = fixture(t);
-  fs.symlinkSync(os.tmpdir(), path.join(f.project, '.ai'));
+  fs.symlinkSync(os.tmpdir(), path.join(f.project, '.agent-bridge'));
   const result = await f.submit('small task');
   assert.equal(result.code, 1); assert.match(result.error, /real directory/);
+});
+
+test('reading a legacy job explains how to finish it without changing its files', async t => {
+  const f = fixture(t), job = path.join(f.project, '.ai/tasks/legacy');
+  const original = '{"schema":1,"status":"running","note":"preserve old task"}\n';
+  fs.mkdirSync(job, { recursive: true });
+  fs.writeFileSync(path.join(job, 'state.json'), original);
+  for (const command of ['status', 'result']) {
+    const result = await f.invoke(command, '--job', job);
+    assert.equal(result.code, 1);
+    assert.match(result.error, /Legacy \.ai job.*previous Agent Bridge version.*do not rename/);
+  }
+  assert.deepEqual(fs.readdirSync(job), ['state.json']);
+  assert.equal(fs.readFileSync(path.join(job, 'state.json'), 'utf8'), original);
+  assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge')), false);
 });
 
 test('app-server selects a session model, preserves low effort and collects info/parts messages', async t => {

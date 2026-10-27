@@ -39,13 +39,13 @@ test('Claude preflight and CLI missing-reference guard never start the worker or
   const env = { ...process.env, AGENT_BRIDGE_HOST: 'hermes', CLAUDE_WORKER_SETTINGS: settings, CLAUDE_WORKER_ENTRY: entry };
   const args = ['--project', root, '--task-file', card, '--worker', 'claude', '--provider', 'zhipu', '--model', 'glm-5.3', '--effort', 'high', '--read-scope', '[]', '--mode', 'plan'];
   await assert.rejects(exec(process.execPath, [bridge, 'submit', ...args], { env }), error => { assert.match(error.stdout, /Run prepare first/); return true; });
-  assert.equal(fs.existsSync(path.join(root, '.ai')), false);
+  assert.equal(fs.existsSync(path.join(root, '.agent-bridge')), false);
   const prepared = JSON.parse((await exec(process.execPath, [bridge, 'prepare', ...args], { env })).stdout);
   assert.equal(prepared.host, 'hermes'); assert.equal(prepared.inferenceDispatched, false);
   assert.equal(prepared.destination.endpoint, 'https://open.bigmodel.cn/api/anthropic');
   assert.ok(!JSON.stringify(prepared).includes('PRIVATE_SECRET'));
-  assert.ok(!fs.readFileSync(path.join(root, '.ai/preparations', prepared.preparedRef + '.json'), 'utf8').includes('PRIVATE_SECRET'));
+  assert.ok(!fs.readFileSync(path.join(root, '.agent-bridge/preparations', prepared.preparedRef + '.json'), 'utf8').includes('PRIVATE_SECRET'));
   fs.writeFileSync(settings, JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'https://api.z.ai/api/anthropic', ANTHROPIC_AUTH_TOKEN: 'PRIVATE_SECRET' } }));
   await assert.rejects(exec(process.execPath, [bridge, 'submit', ...args, '--prepared-ref', prepared.preparedRef, '--endpoint', prepared.destination.endpoint], { env }), error => { assert.match(error.stdout, /destination changed/); return true; });
-  assert.equal(fs.existsSync(path.join(root, '.ai/tasks')), false);
+  assert.equal(fs.existsSync(path.join(root, '.agent-bridge/tasks')), false);
 });

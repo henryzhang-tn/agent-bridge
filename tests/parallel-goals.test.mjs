@@ -16,14 +16,14 @@ function fixture(t, options = {}) {
   t.after(() => fs.rmSync(project, { recursive: true, force: true }));
   git(project, ['init', '--quiet']); git(project, ['config', 'user.name', 'Fixture']); git(project, ['config', 'user.email', 'fixture@example.invalid']);
   fs.mkdirSync(path.join(project, 'src')); fs.writeFileSync(path.join(project, 'src/a.txt'), 'before\n'); fs.writeFileSync(path.join(project, 'src/b.txt'), 'before\n');
-  fs.writeFileSync(path.join(project, '.gitignore'), '.ai/\n'); git(project, ['add', '.']); git(project, ['commit', '--quiet', '-m', 'initial']);
+  fs.writeFileSync(path.join(project, '.gitignore'), '.agent-bridge/\n'); git(project, ['add', '.']); git(project, ['commit', '--quiet', '-m', 'initial']);
   const worker = { worker: 'claude', provider: 'fixture', model: 'model', effort: 'high', endpoint: 'https://example.invalid/api', mode: 'plan' };
   const participants = [{ id: 'host', kind: 'host' }, { id: 'reviewer', kind: 'worker', ...worker }, { id: 'worker2', kind: 'worker', ...worker }];
   const jobs = new Map(); let launches = 0, cancelled = 0, dispatchHook;
   const bridge = async (name, args) => {
     if (name === 'dispatch_task') {
       launches++;
-      const job = path.join(args.project, '.ai/tasks/request-' + hash(args.request_id));
+      const job = path.join(args.project, '.agent-bridge/tasks/request-' + hash(args.request_id));
       fs.mkdirSync(job, { recursive: true });
       const state = { job, project: args.project, requestId: args.request_id, worker: args.worker, provider: args.provider, model: args.model, status: 'running', quality: { acceptanceStatus: 'pending' } };
       jobs.set(job, state); fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify(state));
@@ -56,6 +56,21 @@ function fixture(t, options = {}) {
   return { project, create, jobs, setup, call, makeTask, claim, owned, execution, start, submit, artifact, review, integrate, finish,
     setHook: hook => { dispatchHook = hook; }, launches: () => launches, cancelled: () => cancelled, goal: () => goal };
 }
+
+test('reading a legacy parallel goal explains how to finish it without changing its files', async t => {
+  const f = fixture(t), goal = path.join(f.project, '.ai/goals/legacy');
+  const original = '{"schema":2,"status":"running","note":"preserve old goal"}\n';
+  fs.mkdirSync(goal, { recursive: true });
+  fs.writeFileSync(path.join(goal, 'goal.json'), original);
+  for (const location of [goal, path.join(goal, 'goal.json')]) {
+    await assert.rejects(f.call('goal_status', { goal: location }), /Legacy \.ai goal.*previous Agent Bridge version.*do not rename/);
+  }
+  assert.throws(() => isParallelGoal(goal), /Legacy \.ai goal.*previous Agent Bridge version.*do not rename/);
+  assert.deepEqual(fs.readdirSync(goal), ['goal.json']);
+  assert.equal(fs.readFileSync(path.join(goal, 'goal.json'), 'utf8'), original);
+  assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge')), false);
+  assert.equal(f.launches(), 0);
+});
 
 test('schemas expose seven opt-in tools and clean Git requirement preserves legacy source', async t => {
   assert.equal(parallelTools.length, 7); const f = fixture(t); const g = await f.setup(); assert.equal(g.schema, 2); assert.equal(isParallelGoal(g.goal), true);
@@ -131,4 +146,44 @@ test('source snapshot failure does not prevent cancellation or explicit host sto
   const cancelled = await f.call('advance_goal', { operation_id: 'stop', action: 'cancel' }); assert.equal(cancelled.status, 'cancelling'); assert.match(cancelled.snapshot_error, /symlink/);
   const stopped = await f.call('submit_goal_task', { ...f.owned(host, 'stopped'), summary: 'Stopped writer with invalid source retained', outcome: 'cancelled' });
   assert.equal(stopped.status, 'cancelled'); assert.equal(stopped.capacity.total, 0);
+});
+
+test('parallel prelaunch rejection retries are bounded and do not spend quality reworks', async t => {
+  const f = fixture(t, { limits: { max_steps: 12, max_reworks: 0, max_startup_retries: 1, max_no_progress: 3, max_parallel_total: 3, max_parallel_workers: 2 } });
+  await f.setup([f.makeTask('work')]);
+  const first = await f.claim('work', 'reviewer');
+  const reject = async name => { assert.equal(name, 'dispatch_task'); const error = new Error('Config timeout before launch'); error.bridgeCommandExited = true; throw error; };
+  await assert.rejects(callParallelGoalTool('start_goal_task', { goal: f.goal(), ...f.owned(first, 'rejected-start'), execution: f.execution(first) }, reject), /timeout/);
+  const second = await f.claim('work', 'reviewer');
+  assert.equal(second.budget.used.startup_retries, 1); assert.equal(second.budget.used.reworks, 0);
+  await assert.rejects(callParallelGoalTool('start_goal_task', { goal: f.goal(), ...f.owned(second, 'rejected-again'), execution: f.execution(second) }, reject), /timeout/);
+  await assert.rejects(f.claim('work', 'reviewer'), /max_startup_retries/);
+  const amended = await f.call('amend_goal', { operation_id: 'increase', user_confirmed: true, authorization_note: 'User approved another retry after fixing configuration.',
+    reason: 'Configuration repaired.', limit_increments: { max_startup_retries: 1 } });
+  assert.equal(amended.budget.used.startup_retries, 1); assert.equal(amended.budget.remaining.startup_retries, 1);
+  const final = await f.claim('work', 'reviewer'); await f.start(final, true); f.finish(final);
+  const submitted = await f.submit(final); await f.review(final, submitted); await f.integrate(final);
+  assert.equal((await f.call('goal_status')).tasks[0].status, 'integrated');
+});
+
+test('parallel quota classification comes from bridge status and does not consume quality budget', async t => {
+  const f = fixture(t, { limits: { max_steps: 12, max_reworks: 0, max_quota_recoveries: 1, max_no_progress: 3, max_parallel_total: 3, max_parallel_workers: 2 } });
+  await f.setup([f.makeTask('work')]); const first = await f.claim('work', 'reviewer'); await f.start(first, true);
+  const job = [...f.jobs.values()][0]; job.status = 'failed'; job.failure = { kind: 'quota_exhausted', code: 'usage_limit_reached' };
+  const second = await f.claim('work', 'reviewer');
+  assert.equal(second.budget.used.quota_recoveries, 1); assert.equal(second.budget.used.reworks, 0);
+  assert.equal(second.attempts.at(-1).retry_kind, 'quota_recovery');
+});
+
+test('parallel confirmed handoff refuses reserved writers and retains prior budget and owner evidence', async t => {
+  const f = fixture(t); await f.setup([f.makeTask('work')]); const worker = await f.claim('work', 'reviewer');
+  const amendment = { operation_id: 'handoff', user_confirmed: true, authorization_note: 'User requested host execution and worker review.',
+    reason: 'Continue locally.', assignments: [{ task_id: 'work', participant_id: 'host' }], limit_increments: { max_steps: 1 } };
+  await assert.rejects(f.call('amend_goal', amendment), /active or uncertain/);
+  await f.start(worker, true); [...f.jobs.values()][0].status = 'failed';
+  const changed = await f.call('amend_goal', amendment);
+  assert.equal(changed.budget.used.steps, 1); assert.equal(changed.budget.limits.max_steps, 13); assert.equal(changed.amendments.length, 1);
+  await assert.rejects(f.claim('work', 'reviewer'), /confirmed task assignment/);
+  const host = await f.claim('work'); assert.equal(host.attempts.at(-1).kind, 'host');
+  assert.equal(host.attempts[0].participant_id, 'reviewer'); assert.equal(host.budget.used.steps, 2);
 });

@@ -3,6 +3,7 @@
 // one message per line). No credentials are read here; Codex reuses its own
 // configured provider and auth from CODEX_HOME.
 import fs from 'node:fs';
+import { classifyFailure } from './worker-recovery.mjs';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { createProgressTracker } from './zcode-progress.mjs';
@@ -56,7 +57,9 @@ function request(method, params, timeout = CONTROL_TIMEOUT) {
   return new Promise((resolve, reject) => {
     // timeout === null disables the internal timer: running turns are bounded
     // only by an explicit task budget or cancellation from the supervisor.
-    const timer = timeout === null ? undefined : setTimeout(() => { pending.delete(id); reject(new Error(method + ' timed out')); }, timeout);
+    const timer = timeout === null ? undefined : setTimeout(() => {
+      pending.delete(id); reject(Object.assign(new Error(method + ' timed out'), { failure: { kind: 'timeout', code: 'control_rpc_timeout', stage: method, retryable: false } }));
+    }, timeout);
     pending.set(id, { resolve, reject, timer });
     send({ id, method, params });
   });
@@ -162,7 +165,8 @@ async function execute() {
   const { account } = await request('account/read', { refreshToken: false });
   const route = routingFromConfig(config, account, process.env, state.provider);
   if (state.destination) {
-    if (endpoint(route.base) !== state.destination.endpoint) throw new Error('Inference destination changed before Codex startup; prepare again.');
+    if (endpoint(route.base) !== state.destination.endpoint || route.provider !== state.destination.provider ||
+        (state.destination.authMode && route.authMode !== state.destination.authMode)) throw new Error('Inference destination or authentication changed before Codex startup; prepare again.');
   }
   const sandbox = state.mode === 'plan' ? 'read-only' : 'workspace-write';
   const base = { cwd: state.project, sandbox, approvalPolicy: 'on-request', approvalsReviewer: 'user', model: state.model, modelProvider: state.provider,
@@ -212,6 +216,7 @@ async function execute() {
     usage: usage?.total ? { inputTokens: usage.total.inputTokens, outputTokens: usage.total.outputTokens,
       totalTokens: usage.total.totalTokens, reasoningTokens: usage.total.reasoningOutputTokens,
       cacheReadTokens: usage.total.cachedInputTokens, lastInputTokens: usage.last?.inputTokens, lastOutputTokens: usage.last?.outputTokens } : null,
+    failure: error ? classifyFailure(turnDone.error || {}) : null,
     projection: { status: error ? 'error' : 'idle', turnStatus: turnDone.status || null } };
   fs.writeFileSync(job + '/adapter-result.json', JSON.stringify(result), { mode: 0o600 });
   fs.writeSync(1, JSON.stringify(result) + '\n');
@@ -222,6 +227,7 @@ try {
   await execute();
 } catch (e) {
   progress?.finish(true);
+  if (job) fs.writeFileSync(job + '/adapter-diagnostic.json', JSON.stringify(e.failure || classifyFailure(e)), { mode: 0o600 });
   log({ type: 'adapter_error', message: e.message });
   fs.writeSync(2, 'Codex adapter: ' + e.message + '\n');
   process.exitCode = 1;

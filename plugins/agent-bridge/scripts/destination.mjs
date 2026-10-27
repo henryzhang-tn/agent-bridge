@@ -4,7 +4,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { configuredClaude } from './claude-adapter.mjs';
+import { configuredClaude, claudeAuthentication } from './claude-config.mjs';
 import { entryFor } from './workers.mjs';
 import { readCodexConfiguration, routingFromConfig } from './codex-config.mjs';
 
@@ -51,15 +51,16 @@ export function zcodeDestination(provider, env) {
 export async function codexDestination(provider, env = process.env, project = process.cwd()) {
   const { config, account } = await readCodexConfiguration(project, env);
   const route = routingFromConfig(config, account, env, provider);
-  return { provider: route.provider, endpoint: endpoint(route.base) };
+  return { provider: route.provider, endpoint: endpoint(route.base), authMode: route.authMode };
 }
 
 export async function destinationFor(worker, provider, env = process.env, project = process.cwd()) {
   let result;
   if (worker === 'claude') {
     let config;
-    try { config = configuredClaude(); } catch { throw new Error('Claude inference configuration is unavailable or invalid; inspect the local worker settings.'); }
-    result = { provider: config.provider, endpoint: endpoint(config.base) };
+    try { config = configuredClaude(env); } catch { throw new Error('Claude inference configuration is unavailable or invalid; inspect the local worker settings.'); }
+    await claudeAuthentication(config);
+    result = { provider: config.provider, endpoint: endpoint(config.base), authMode: config.authMode };
   } else if (worker === 'codex') {
     result = await codexDestination(provider, env, project);
   } else if (worker === 'hermes') {

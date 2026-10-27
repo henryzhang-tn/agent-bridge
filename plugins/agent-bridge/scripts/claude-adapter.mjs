@@ -1,31 +1,24 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { entryFor } from './workers.mjs';
 import { createProgressTracker } from './zcode-progress.mjs';
 import { effortEvidence } from './quality.mjs';
-
-export function configuredClaude() {
-  const settingsPath = process.env.CLAUDE_WORKER_SETTINGS || path.join(os.homedir(), '.claude/settings.json');
-  const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-  // Reuse only the configured inference credentials in memory. Do not import
-  // global hooks, permission bypass settings or unrelated plugin configuration.
-  const env = settings.env || {};
-  const base = env.ANTHROPIC_BASE_URL;
-  const secret = env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY;
-  if (!base || !secret) throw new Error('Claude Code third-party inference is not configured in settings.json');
-  const url = new URL(base);
-  if (url.username || url.password || url.search || url.hash) throw new Error('Unsupported credential-bearing inference URL');
-  if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '::1'].includes(url.hostname)) throw new Error('Remote inference requires HTTPS');
-  const provider = ['open.bigmodel.cn', 'api.z.ai'].includes(url.hostname) ? 'zhipu' : url.hostname;
-  const configuredModels = [...new Set(Object.entries(env).filter(([k]) => /(?:_MODEL|_MODEL_OPTION)$/.test(k)).map(([, v]) => v).filter(v => typeof v === 'string' && v.trim()))];
-  return { base: base.replace(/\/$/, ''), secret, provider, configuredModels };
-}
+import { configuredClaude, claudeAuthentication, nativeClaudeEnv } from './claude-config.mjs';
+import { classifyFailure } from './worker-recovery.mjs';
+export { configuredClaude } from './claude-config.mjs';
 
 export async function catalog(config) {
+  const authentication = await claudeAuthentication(config);
+  if (config.authMode === 'native') return {
+    worker: 'claude', runtime: 'Claude Code', provider: config.provider, authentication,
+    catalogSource: 'native-cli-aliases', catalogStatus: 'entitlement_unverified',
+    models: config.configuredModels.map(model => ({ provider_id: config.provider, model,
+      reasoning_levels: ['provider-default', 'low', 'medium', 'high', 'max'] })),
+    note: 'CLI model aliases and supported effort flags, not account entitlement proof. Native login is reused without exporting credentials. The runtime resolves aliases; a successful inference is required to verify access.',
+  };
   let models = config.configuredModels, source = 'local-config', catalogStatus = null;
   try {
     const response = await fetch(config.base + '/v1/models', {
@@ -39,7 +32,7 @@ export async function catalog(config) {
       if (remote.length) { models = remote; source = 'provider-catalog'; }
     }
   } catch { catalogStatus = 'unavailable'; }
-  return { worker: 'claude', runtime: 'Claude Code', provider: config.provider, catalogSource: source, catalogStatus,
+  return { worker: 'claude', runtime: 'Claude Code', provider: config.provider, authentication, catalogSource: source, catalogStatus,
     models: models.map(model => ({ provider_id: config.provider, model,
       reasoning_levels: /glm-5\.3/i.test(model) ? ['low', 'high', 'max'] : ['provider-default'] })),
     effortTransport: 'Explicit levels use output_config.effort; provider-default leaves unverified older-model controls at the provider default.',
@@ -48,7 +41,7 @@ export async function catalog(config) {
 
 export function claudeInvocation(state, config, prompt) {
   const tools = state.mode === 'plan' ? 'Read,Glob,Grep' : 'Read,Glob,Grep,Edit,Write';
-  const env = { ...process.env };
+  let env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE_CODE_|CLAUDE_CONFIG_DIR$|MAX_THINKING_TOKENS$)/.test(key)) delete env[key];
   Object.assign(env, { ANTHROPIC_BASE_URL: config.base, ANTHROPIC_API_KEY: config.secret, ANTHROPIC_AUTH_TOKEN: config.secret,
     ANTHROPIC_MODEL: state.model, ANTHROPIC_DEFAULT_HAIKU_MODEL: state.model,
@@ -61,7 +54,10 @@ export function claudeInvocation(state, config, prompt) {
     ANTHROPIC_CUSTOM_MODEL_OPTION: state.model,
     ANTHROPIC_CUSTOM_MODEL_OPTION_SUPPORTED_CAPABILITIES: 'effort,max_effort,thinking',
   });
-  const args = ['--bare', '--print', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+  // --bare explicitly disables OAuth/keychain reads in Claude Code. Native
+  // sessions retain the native profile while disabling hooks, MCP and skills.
+  if (config.authMode === 'native') env = nativeClaudeEnv(config);
+  const args = [...(config.authMode === 'native' ? [] : ['--bare']), '--print', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--setting-sources', '', '--settings', JSON.stringify({ disableAllHooks: true, autoMemoryEnabled: false }),
     '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-chrome',
     '--model', state.model, ...(state.effort === 'provider-default' ? [] : ['--effort', state.effort]),
@@ -73,10 +69,10 @@ export function claudeInvocation(state, config, prompt) {
 
 async function main() {
   const config = configuredClaude();
-  const redact = value => value.split(config.secret).join('[redacted]');
+  const redact = value => config.secret ? value.split(config.secret).join('[redacted]') : value;
   if (process.argv[2] !== '--models') {
     const state = JSON.parse(fs.readFileSync(path.join(process.argv[2], 'state.json'), 'utf8'));
-    if (state.destination && (state.destination.provider !== config.provider || state.destination.endpoint !== new URL(config.base).href.replace(/\/$/, ''))) throw new Error('Inference destination changed before Claude startup; prepare again.');
+    if (state.destination && (state.destination.provider !== config.provider || state.destination.endpoint !== new URL(config.base).href.replace(/\/$/, '') || (state.destination.authMode && state.destination.authMode !== config.authMode))) throw new Error('Inference destination or authentication changed before Claude startup; prepare again.');
   }
   const available = await catalog(config);
   if (process.argv[2] === '--models') { fs.writeSync(1, JSON.stringify(available) + '\n'); return; }
@@ -86,7 +82,7 @@ async function main() {
   if (!selected || !selected.reasoning_levels.includes(state.effort)) throw new Error('Claude model/provider/effort is unavailable; refresh list_models.');
   const prompt = fs.readFileSync(path.join(job, 'prompt.md'), 'utf8');
   const { args, env } = claudeInvocation(state, config, prompt);
-  fs.mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true, mode: 0o700 });
+  if (config.authMode !== 'native') fs.mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true, mode: 0o700 });
   const entry = state.entry || entryFor('claude');
   const progress = createProgressTracker(job, { source: 'claude-cli', worker: 'claude' });
   const child = spawn(/\.(?:m?js|cjs)$/.test(entry) ? process.execPath : entry,
@@ -96,8 +92,12 @@ async function main() {
   progress.monitoring('unsupported');
   progress.phase('waiting_for_model');
   progress.activity('process_started');
-  let buffer = '', stderr = '', raw, parseError;
+  let buffer = '', stderr = '', raw, parseError, runtimeFailure;
   const observe = message => {
+    if (message.type === 'assistant' && typeof message.error === 'string') {
+      const classified = classifyFailure({ error: message.error });
+      if (classified.kind !== 'unknown') runtimeFailure = classified;
+    }
     if (message.session_id && progress.snapshot().sessionId !== message.session_id) progress.bindSession(message.session_id);
     if (message.type && progress.snapshot().monitoring !== 'subscribed') progress.monitoring('subscribed');
     if (message.type === 'result' || (!message.type && Object.hasOwn(message, 'result'))) { raw = message; return; }
@@ -137,11 +137,13 @@ async function main() {
     progress.blocked('permission_denials');
   }
   const actualModels = Object.keys(raw.modelUsage || {});
-  if (actualModels.some(x => x.toLowerCase() !== state.model.toLowerCase())) notes.push('Claude reported a different model: ' + actualModels.join(', '));
+  if (!(config.authMode === 'native' && ['sonnet', 'opus'].includes(state.model)) && actualModels.some(x => x.toLowerCase() !== state.model.toLowerCase())) notes.push('Claude reported a different model: ' + actualModels.join(', '));
   const response = typeof raw.result === 'string' && raw.result.trim() ? raw.result : '';
   if (!response) notes.push('Claude returned no final text.');
   const result = { jobId: state.id, worker: 'claude', sessionId: raw.session_id || state.id,
     response: redact(response || notes.join('; ')), notes,
+    authentication: available.authentication, resolvedModels: actualModels,
+    failure: (exitCode !== 0 || raw.is_error) ? runtimeFailure || classifyFailure(raw) : null,
     model: { providerId: state.provider, modelId: state.model, options: { reasoningLevel: state.effort } },
     effortEvidence: effortEvidence(state, { parameter: '--effort / CLAUDE_CODE_EFFORT_LEVEL', supportedLevels: selected.reasoning_levels }),
     providerLabel: 'Claude Code / configured ' + config.provider,
@@ -157,5 +159,11 @@ async function main() {
   progress.close();
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch(e => { fs.writeSync(2, 'Claude adapter: ' + e.message + '\n'); process.exitCode = 1; });
+  main().catch(e => {
+    const job = process.argv[2];
+    if (job && job !== '--models' && fs.existsSync(path.join(job, 'state.json'))) {
+      fs.writeFileSync(path.join(job, 'adapter-diagnostic.json'), JSON.stringify(e.failure || classifyFailure(e)), { mode: 0o600 });
+    }
+    fs.writeSync(2, 'Claude adapter: ' + e.message + '\n'); process.exitCode = 1;
+  });
 }

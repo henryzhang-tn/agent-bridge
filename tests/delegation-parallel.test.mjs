@@ -22,11 +22,11 @@ function fixture(t, delegation_level = 'max', limits = {}) {
   const git = args => execFileSync('git', args, { cwd: project, stdio: ['ignore', 'pipe', 'pipe'] });
   git(['init', '-q']); git(['config', 'user.name', 'Fixture']); git(['config', 'user.email', 'fixture@example.invalid']);
   fs.mkdirSync(path.join(project, 'src')); fs.writeFileSync(path.join(project, 'src/a.txt'), 'before\n'); fs.writeFileSync(path.join(project, 'src/b.txt'), 'before\n');
-  fs.writeFileSync(path.join(project, '.gitignore'), '.ai/\n'); git(['add', '.']); git(['commit', '-qm', 'fixture']);
+  fs.writeFileSync(path.join(project, '.gitignore'), '.agent-bridge/\n'); git(['add', '.']); git(['commit', '-qm', 'fixture']);
   const jobs = new Map(); let goal, seq = 0;
   const bridge = async (name, args) => {
     if (name === 'dispatch_task') {
-      const job = path.join(args.project, '.ai/tasks/request-' + hash(args.request_id));
+      const job = path.join(args.project, '.agent-bridge/tasks/request-' + hash(args.request_id));
       fs.mkdirSync(job, { recursive: true });
       const state = { job, project: args.project, requestId: args.request_id, ...selection, status: 'running', quality: { acceptanceStatus: 'pending' } };
       jobs.set(job, state); fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify(state)); return state;
@@ -181,4 +181,14 @@ test('the same design card can rework a rejected proposal without resetting cumu
   assert.equal(rejected.tasks.length, 1); assert.equal(rejected.designs.length, 2); assert.equal(rejected.budget.used.steps, 2); assert.equal(rejected.budget.used.reworks, 1);
   await assert.rejects(f.claim('design', 'designer'), /rework budget/i);
   assert.equal((await f.status()).delegation_level, 'max');
+});
+
+test('parallel design budget leaves implementation rework allowance available', async t => {
+  const f = fixture(t, 'max', { max_reworks: 1 }); await f.setup(); const implementation = card('implementation');
+  await f.design([implementation], 'first-design'); const approved = await f.design([implementation], 'revised-design');
+  assert.equal(approved.state.budget.used.design_reworks, 1); assert.equal(approved.state.budget.remaining.implementation_reworks, 1);
+  await f.plan([implementation]); const first = await f.claim('implementation', 'writer'); await f.start(first);
+  f.jobFor(first).status = 'failed';
+  const retry = await f.claim('implementation', 'writer');
+  assert.equal(retry.budget.used.implementation_reworks, 1); assert.equal(retry.budget.used.reworks, 2);
 });

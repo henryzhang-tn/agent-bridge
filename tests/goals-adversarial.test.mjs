@@ -38,7 +38,7 @@ function fixture(t) {
       if (dispatchFailure) throw new Error(dispatchFailure);
       const repeated = [...jobs.values()].find(x => x.requestId === args.request_id);
       if (repeated) return { ...structuredClone(repeated), reused: true };
-      const id = 'request-' + createHash('sha256').update(args.request_id).digest('hex'), job = path.join(root, '.ai/tasks', id);
+      const id = 'request-' + createHash('sha256').update(args.request_id).digest('hex'), job = path.join(root, '.agent-bridge/tasks', id);
       fs.mkdirSync(job, { recursive: true });
       const state = { schema: 1, id, job, project: root, host: process.env.AGENT_BRIDGE_HOST || 'generic',
         worker: args.worker, provider: args.provider, model: args.model, effort: args.effort, mode: args.mode,
@@ -87,7 +87,7 @@ function execution(f, changes = {}) {
 }
 
 test('goal tools expose strict schemas and the supported protocol only', () => {
-  assert.deepEqual(goalTools.map(x => x.name).sort(), ['advance_goal', 'create_goal', 'goal_status', 'read_goal_messages', 'record_goal_review', 'review_goal_design', 'send_goal_message', 'submit_goal_design']);
+  assert.deepEqual(goalTools.map(x => x.name).sort(), ['advance_goal', 'amend_goal', 'create_goal', 'goal_status', 'read_goal_messages', 'record_goal_review', 'review_goal_design', 'review_host_goal_task', 'send_goal_message', 'start_host_goal_task', 'submit_goal_design', 'submit_host_goal_task']);
   for (const tool of goalTools) {
     assert.equal(tool.inputSchema.type, 'object', tool.name);
     assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
@@ -105,7 +105,7 @@ test('traversal and reserved identifiers cannot escape or poison persisted maps'
     let made;
     try { made = await f.create({ goal_id, objective: 'Safe reserved ID ' + goal_id }); } catch { continue; }
     assert.ok(path.isAbsolute(made.goal));
-    assert.equal(path.dirname(made.goal), path.join(f.root, '.ai/goals'));
+    assert.equal(path.dirname(made.goal), path.join(f.root, '.agent-bridge/goals'));
     const status = await f.call('goal_status', { goal: made.goal });
     assert.match(JSON.stringify(status), new RegExp('Safe reserved ID ' + goal_id));
     const repeated = await f.create({ goal_id, objective: 'Safe reserved ID ' + goal_id });
@@ -164,7 +164,7 @@ test('unknown recipients, forged source jobs, unknown reply links and sender inj
   await rejectWithoutChange(f, goal, 'send_goal_message', { ...base, source_job: '/tmp/unrelated-job' });
   await rejectWithoutChange(f, goal, 'send_goal_message', { ...base, reply_to: 'missing-message' });
   await rejectWithoutChange(f, goal, 'send_goal_message', { ...base, from: 'implementer' });
-  const forgedJob = path.join(f.root, '.ai/tasks/unlinked-job');
+  const forgedJob = path.join(f.root, '.agent-bridge/tasks/unlinked-job');
   fs.mkdirSync(forgedJob, { recursive: true });
   fs.writeFileSync(path.join(forgedJob, 'state.json'), JSON.stringify({ schema: 1, id: 'unlinked-job', job: forgedJob,
     project: f.root, status: 'ready_for_review', host: process.env.AGENT_BRIDGE_HOST || 'generic' }));
@@ -180,7 +180,7 @@ test('message artifacts cannot cross lexical or symlink scope boundaries', async
   await rejectWithoutChange(f, goal, 'send_goal_message', { ...base, artifact_refs: ['src/linked/private.txt'] });
 });
 
-test('snapshots bind file bytes, deletions and additions and ignore private metadata', async t => {
+test('snapshots bind project files including .ai and ignore only private bridge metadata', async t => {
   const f = fixture(t), { goal } = await f.create({ read_scope: ['.'] });
   const fp = async () => (await f.call('goal_status', { goal })).snapshot_fingerprint;
   const initial = await fp();
@@ -193,7 +193,15 @@ test('snapshots bind file bytes, deletions and additions and ignore private meta
   const added = await fp(); assert.notEqual(added, deleted);
   fs.mkdirSync(path.join(f.root, '.git'));
   fs.writeFileSync(path.join(f.root, '.git/HEAD'), 'metadata-only');
-  fs.writeFileSync(path.join(f.root, '.ai/unrelated.txt'), 'metadata-only');
+  fs.writeFileSync(path.join(f.root, '.agent-bridge/unrelated.txt'), 'metadata-only');
+  assert.equal(await fp(), added);
+  fs.mkdirSync(path.join(f.root, '.ai'));
+  fs.writeFileSync(path.join(f.root, '.ai/other-app.json'), '{"revision":1}');
+  const otherAppAdded = await fp(); assert.notEqual(otherAppAdded, added);
+  fs.writeFileSync(path.join(f.root, '.ai/other-app.json'), '{"revision":2}');
+  assert.notEqual(await fp(), otherAppAdded);
+  fs.unlinkSync(path.join(f.root, '.ai/other-app.json'));
+  fs.rmdirSync(path.join(f.root, '.ai'));
   assert.equal(await fp(), added);
   assert.equal(f.calls.length, 0, 'snapshot/status must not launch or consult an absent job');
 });

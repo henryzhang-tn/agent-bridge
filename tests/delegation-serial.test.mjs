@@ -25,7 +25,7 @@ function fixture(t, options = {}) {
     calls.push({ name, args: structuredClone(args) });
     if (name === 'dispatch_task' || name === 'continue_task') {
       if (failure) throw new Error(failure);
-      const job = path.join(project, '.ai/tasks/request-' + hash(args.request_id));
+      const job = path.join(project, '.agent-bridge/tasks/request-' + hash(args.request_id));
       if (!jobs.has(job)) {
         fs.mkdirSync(job, { recursive: true }); fs.writeFileSync(path.join(job, 'state.json'), '{}');
         fs.writeFileSync(path.join(job, 'result.md'), result);
@@ -260,4 +260,51 @@ test('an ended failed worker preserves its partial edits as the source baseline 
   const reworked = await f.call('advance_goal', f.taskArgs(goal, approved.design, 'implementation', 'bounded-rework'));
   assert.equal(reworked.budget.used.reworks, 1);
   assert.equal((await f.call('record_goal_review', { goal, review_id: 'reworked-child', snapshot_fingerprint: reworked.snapshot_fingerprint, checks: checks('passed') })).status, 'completed');
+});
+
+test('design retries cannot consume implementation reworks and format repair requires actual malformed output', async t => {
+  const f = fixture(t, { limits: { max_steps: 12, max_reworks: 1, max_no_progress: 8 } }), { goal } = await f.create();
+  await f.design(goal, 'first-design'); const second = await f.design(goal, 'second-design');
+  const approved = await f.approve(goal, second.design);
+  assert.equal(approved.budget.used.design_reworks, 1); assert.equal(approved.budget.remaining.implementation_reworks, 1);
+  await f.call('advance_goal', f.taskArgs(goal, approved.design));
+  const rework = await f.call('advance_goal', f.taskArgs(goal, approved.design, 'implementation', 'rework'));
+  assert.equal(rework.budget.used.implementation_reworks, 1);
+  await assert.rejects(f.call('advance_goal', { goal, operation_id: 'fake-format', action: 'dispatch', participant_id: 'designer', role: 'design', retry_kind: 'format_repair', execution: f.execution('plan') }), /persisted failure evidence/);
+  const malformed = fixture(t, { limits: { max_steps: 6, max_reworks: 0, max_no_progress: 6 } }); const g = await malformed.create();
+  malformed.setResult('```agent-bridge-design\n{"summary":\n```');
+  await malformed.call('advance_goal', { goal: g.goal, operation_id: 'malformed', action: 'dispatch', participant_id: 'designer', role: 'design', execution: malformed.execution('plan') });
+  malformed.setResult('```agent-bridge-design\n' + JSON.stringify(proposal([spec()])) + '\n```');
+  const repaired = await malformed.call('advance_goal', { goal: g.goal, operation_id: 'repair', action: 'dispatch', participant_id: 'designer', role: 'design', retry_kind: 'format_repair', execution: malformed.execution('plan') });
+  assert.equal(repaired.budget.used.format_repairs, 1); assert.equal(repaired.budget.used.design_reworks, 0);
+  assert.ok(fs.existsSync(path.join(repaired.steps.at(-1).job, 'goal-link.json')));
+});
+
+test('serial host takeover retains approved design and requires source-bound independent worker acceptance', async t => {
+  const f = fixture(t), { goal } = await f.create();
+  const designed = await f.design(goal); const approved = await f.approve(goal, designed.design);
+  const amendment = { goal, operation_id: 'handoff', user_confirmed: true, authorization_note: 'User explicitly requested host implementation and worker review.',
+    reason: 'Continue the approved plan locally.', host_enabled: true, assignments: [{ task_id: 'implementation', participant_id: 'host' }] };
+  await assert.rejects(f.call('amend_goal', amendment), /max delegation/);
+  await f.call('amend_goal', { ...amendment, delegation_level: 'high' });
+  const started = await f.call('start_host_goal_task', { goal, operation_id: 'host-start', task_id: 'implementation', owner_session_id: 'host-session',
+    role: 'implement', mode: 'edit', read_scope: ['src'], task_contract: contract(['src']), design_fingerprint: approved.design.fingerprint });
+  assert.equal(started.steps.at(-1).kind, 'host'); assert.equal(started.steps.at(-1).job, undefined);
+  assert.equal(started.steps.at(-1).lease_token, undefined);
+  const ownership = { goal, host_task_id: started.host_task_id, owner_session_id: started.owner_session_id, lease_token: started.lease_token };
+  fs.writeFileSync(path.join(f.project, 'src/a.txt'), 'implemented by host');
+  const submitted = await f.call('submit_host_goal_task', { ...ownership, operation_id: 'host-submit', summary: 'Applied the approved implementation.' });
+  await assert.rejects(f.call('record_goal_review', { goal, review_id: 'too-early', snapshot_fingerprint: submitted.snapshot_fingerprint, checks: checks('passed') }), /accepted child/);
+  const weakReview = f.execution('plan', 'Review host artifact: ' + submitted.snapshot_fingerprint);
+  weakReview.task_contract.acceptance_criteria = [{ ...criteria[0], id: 'unrelated', description: 'A weaker unrelated criterion.' }];
+  await assert.rejects(f.call('advance_goal', { goal, operation_id: 'weak-review', action: 'dispatch', participant_id: 'designer', role: 'review',
+    review_of: started.host_task_id, execution: weakReview }), /every host task acceptance criterion/);
+  const worker = await f.call('advance_goal', { goal, operation_id: 'independent-review', action: 'dispatch', participant_id: 'designer', role: 'review',
+    review_of: started.host_task_id, execution: f.execution('plan', 'Review host artifact: ' + submitted.snapshot_fingerprint) });
+  const accepted = await f.call('review_host_goal_task', { goal, operation_id: 'accept-host', host_task_id: started.host_task_id,
+    snapshot_fingerprint: submitted.snapshot_fingerprint, reviewer_job: worker.steps.at(-1).job, checks: checks('passed') });
+  const done = await f.call('record_goal_review', { goal, review_id: 'complete-host', snapshot_fingerprint: accepted.snapshot_fingerprint, checks: checks('passed') });
+  assert.equal(done.status, 'completed'); assert.equal(done.design.fingerprint, approved.design.fingerprint);
+  f.jobs.get(worker.steps.at(-1).job).quality.acceptanceStatus = 'changes_requested';
+  assert.notEqual((await f.call('goal_status', { goal })).status, 'completed');
 });

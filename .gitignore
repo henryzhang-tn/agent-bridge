@@ -6,6 +6,8 @@
 *.pem
 *.key
 *.log
+.agent-bridge/
+# Preserve privacy for legacy runtime records; do not migrate or delete .ai/.
 .ai/
 outputs/
 node_modules/

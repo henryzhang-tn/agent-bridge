@@ -7,6 +7,7 @@ import { workerEnv } from './bridge.mjs';
 import { zcodeDestination } from './destination.mjs';
 import { createProgressTracker } from './zcode-progress.mjs';
 import { effortEvidence } from './quality.mjs';
+import { diagnoseZcodeFailure, parseZcodeCatalog, zcodeCatalogResult, zcodeControlRequest, zcodeError, zcodeRuntimeMetadata } from './zcode-catalog.mjs';
 
 const catalogOnly = process.argv[2] === '--models';
 const job = catalogOnly ? null : process.argv[2];
@@ -16,8 +17,12 @@ const state = catalogOnly ? {
 } : JSON.parse(fs.readFileSync(job + '/state.json', 'utf8'));
 const prompt = catalogOnly ? null : fs.readFileSync(job + '/prompt.md', 'utf8');
 const progress = catalogOnly ? null : createProgressTracker(job);
+const runtimeEnv = workerEnv(state.entry);
+const runtime = zcodeRuntimeMetadata(runtimeEnv, state.entry);
+const timings = [];
+let stage = 'runtime_start';
 const child = spawn(process.execPath, [state.entry, 'app-server', '--stdio', '--cwd', state.project], {
-  cwd: state.project, env: workerEnv(state.entry), stdio: ['pipe', 'pipe', 'pipe'],
+  cwd: state.project, env: runtimeEnv, stdio: ['pipe', 'pipe', 'pipe'],
 });
 process.once('SIGTERM', () => { progress?.close(); child.kill('SIGTERM'); process.exit(143); });
 process.once('SIGINT', () => { progress?.close(); child.kill('SIGTERM'); process.exit(130); });
@@ -35,12 +40,22 @@ const fail = error => {
 };
 function request(method, params, timeout = 30000) {
   if (fatal) return Promise.reject(fatal);
+  stage = method;
   const id = ++nextId;
+  const started = Date.now();
   return new Promise((resolve, reject) => {
     // timeout === null disables the internal timer: a running prompt is bounded
     // only by an explicit task budget or cancellation, not by a control-RPC limit.
-    const timer = timeout === null ? undefined : setTimeout(() => { pending.delete(id); reject(new Error(method + ' timed out')); }, timeout);
-    pending.set(id, { resolve, reject, timer });
+    const finish = (status, value, callback) => {
+      timings.push({ method, status, durationMs: Date.now() - started });
+      callback(value);
+    };
+    const timer = timeout === null ? undefined : setTimeout(() => {
+      pending.delete(id);
+      finish('timeout', zcodeError('control_rpc_timeout', method, method + ' timed out; no prompt was replayed.',
+        { retryable: ['session/read', 'session/usage', 'runtime/capabilities'].includes(method) }), reject);
+    }, timeout);
+    pending.set(id, { resolve: value => finish('ok', value, resolve), reject: error => finish('error', error, reject), timer });
     send({ id, method, params });
   });
 }
@@ -53,6 +68,13 @@ readline.createInterface({ input: child.stdout }).on('line', line => {
     if (msg.method && msg.id !== undefined) {
       if (msg.method === 'session/requestRuntimePreferences') {
         send({ id: msg.id, result: { nativeSearchEnhancementsEnabled: false, memoryEnabled: false, askUserQuestionAutoResolutionEnabled: false } });
+      } else if (msg.method === 'interaction/requestProviderRuntimeHeaders') {
+        const error = zcodeError('native_account_bridge_required', 'native_authentication',
+          'Z Code requires its native account service to authorize this request. Bridge cannot supply account headers or substitute a paid API provider.');
+        log({ type: 'authentication_blocked', ...error.diagnostic });
+        progress?.blocked(msg.method);
+        send({ id: msg.id, error: { code: -32601, message: error.message } });
+        fail(error);
       } else {
         // A worker cannot approve its own permission requests or answer on the user's behalf.
         notes.push('Host interaction required: ' + msg.method);
@@ -89,7 +111,7 @@ async function execute() {
   const collectSession = process.argv[3] === '--collect' ? process.argv[4] : null;
   const resumeSession = process.argv[3] === '--resume' ? process.argv[4] : null;
   const reopened = collectSession || resumeSession;
-  const initial = await request(reopened ? 'session/resume' : 'session/create', {
+  let initial = await request(reopened ? 'session/resume' : 'session/create', {
     workspace: { workspacePath: state.project, workspaceKey: state.project },
     ...(reopened ? { sessionId: reopened } : { mode: state.mode, titleGenerationEnabled: false }),
     mcpServers: [], toolAllowlist: tools,
@@ -99,21 +121,37 @@ async function execute() {
   if (!sessionId) throw new Error('app-server returned no session ID');
   log({ type: 'session_ready', sessionId, collectOnly: !!collectSession, resumed: !!resumeSession });
   progress?.bindSession(sessionId);
-  const available = initial.settings?.model?.available || [];
-  const currentProvider = initial.settings?.model?.current?.providerId;
+  stage = 'model_catalog';
+  let catalog = parseZcodeCatalog(initial);
+  if (!catalog.available.length) {
+    // A single read permits runtimes that hydrate settings after session/create.
+    // No configuration is rewritten and no inference is attempted.
+    try {
+      const refreshed = await zcodeControlRequest(request, 'session/read', { sessionId, messageLimit: 1 }, { timeoutMs: 3000 });
+      initial = refreshed;
+      catalog = parseZcodeCatalog(refreshed);
+    } catch (error) {
+      // Older runtimes may lack session/read during initialization. Preserve a
+      // valid empty catalog but report the failed refresh in timing diagnostics.
+      if (error.diagnostic?.code !== 'control_rpc_timeout' && error.code !== -32601) throw error;
+      log({ type: 'catalog_refresh_unavailable', ...diagnoseZcodeFailure(error, 'session/read') });
+    }
+  }
+  stage = 'model_catalog';
+  const { available } = catalog;
   if (catalogOnly) {
-    fs.writeSync(1, JSON.stringify({ worker: 'zcode', queriedAt: new Date().toISOString(), currentProvider,
-      models: available.map(x => ({ provider_id: x.ref.providerId, model: x.ref.modelId,
-        label: x.label || x.ref.modelId, provider_label: x.providerLabel,
-        reasoning_levels: (x.reasoning?.levels || []).map(level => level.value),
-        description: typeof x.description === 'string' ? x.description.slice(0, 500) : undefined })),
-      note: 'Configured availability; no inference prompt sent. Scheduler must choose an explicit provider, model and supported effort. Quota and actual billing are not measured.' }) + '\n');
+    fs.writeSync(1, JSON.stringify(zcodeCatalogResult(catalog, runtime, timings)) + '\n');
     return;
+  }
+  if (!available.length) {
+    const diagnosis = zcodeCatalogResult(catalog, runtime).diagnostics;
+    throw zcodeError(diagnosis.possibleCause || diagnosis.code, diagnosis.stage, diagnosis.nextAction);
   }
   const matches = available.filter(x => x.ref.modelId.toLowerCase() === state.model.toLowerCase() && (!state.provider || x.ref.providerId === state.provider));
   const selected = matches.length === 1 ? matches[0] : null;
-  if (!selected) throw new Error('Requested model is unavailable or provider is ambiguous: ' + state.model);
-  if (!selected.reasoning?.levels?.some(x => x.value === state.effort)) throw new Error('Unsupported reasoning effort: ' + state.effort);
+  if (!selected) throw zcodeError(matches.length > 1 ? 'ambiguous_provider' : 'requested_model_unavailable', stage,
+    'Requested model is unavailable or provider is ambiguous: ' + state.model);
+  if (!selected.reasoning?.levels?.some(x => x.value === state.effort)) throw zcodeError('unsupported_effort', stage, 'Unsupported reasoning effort: ' + state.effort);
   const selection = { ...selected.ref, options: { reasoningLevel: state.effort } };
   let runtimeConfirmed = null;
   if (collectSession) terminalReason = initial.session?.status === 'error' ? 'prompt_failed' : 'prompt_completed';
@@ -146,15 +184,15 @@ async function execute() {
     await pause(200);
   }
   log({ type: 'collecting_snapshot' });
-  const snapshot = await request('session/read', { sessionId, messageLimit: 30 });
+  const snapshot = await zcodeControlRequest(request, 'session/read', { sessionId, messageLimit: 30 });
   log({ type: 'snapshot_collected', messages: snapshot.messages?.length });
   let usage = null;
-  try { usage = await request('session/usage', { sessionId }, 5000); } catch (e) { log({ type: 'usage_unavailable', message: e.message }); }
+  try { usage = await zcodeControlRequest(request, 'session/usage', { sessionId }); } catch (e) { log({ type: 'usage_unavailable', message: e.message }); }
   const assistant = (snapshot.messages || []).filter(m => (m.info?.role || m.role) === 'assistant');
   const response = assistant.map(textOf).filter(Boolean).at(-1) || '';
   const error = terminalReason === 'prompt_failed' || notes.length > 0;
   const result = { sessionId, response: response || notes.join('\n') || 'Worker returned without a final text response.',
-    usage, model: selection, providerLabel: selected.providerLabel,
+    usage, model: selection, providerLabel: selected.providerLabel, authentication: runtime.authentication, timings,
     effortEvidence: effortEvidence(state, { parameter: 'session/send.modelSelection.options.reasoningLevel',
       supportedLevels: selected.reasoning.levels.map(x => x.value), runtimeConfirmed,
       confirmationSource: runtimeConfirmed ? 'session/setModel.settings.model.current' : null }),
@@ -168,8 +206,10 @@ try {
   await execute();
 } catch (e) {
   progress?.finish(true);
-  log({ type: 'adapter_error', message: e.message });
-  fs.writeSync(2, 'Z Code protocol adapter: ' + e.message + '\n');
+  const diagnostic = { worker: 'zcode', ...diagnoseZcodeFailure(e, stage), authentication: runtime.authentication, timings };
+  if (job) fs.writeFileSync(job + '/adapter-diagnostic.json', JSON.stringify(diagnostic), { mode: 0o600 });
+  log({ type: 'adapter_error', message: e.message, diagnostic });
+  fs.writeSync(2, 'Z Code protocol adapter: ' + JSON.stringify({ message: e.message, diagnostic }) + '\n');
   process.exitCode = 1;
 } finally {
   progress?.close();

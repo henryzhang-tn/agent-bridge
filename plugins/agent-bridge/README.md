@@ -4,10 +4,13 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `scripts/mcp-server.mjs` | 25 个 MCP 工具、参数校验 |
+| `scripts/mcp-server.mjs` | MCP 工具及参数校验 |
 | `scripts/goals.mjs` | 目标状态、串行决策、主控消息转发、累计预算与源码版本验收 |
 | `scripts/parallel-goals.mjs` | 并行目标、任务依赖、宿主与 worker 认领、产物评审与调度恢复 |
 | `scripts/delegation-policy.mjs` | 下放强度、worker 方案读取、版本绑定、设计覆盖审核和结构化反馈 |
+| `scripts/design-validation.mjs` | 版本化设计 schema、有效样例、全量格式与语义预校验 |
+| `scripts/goal-budgets.mjs` | 独立重试/返工类别、累计预算和明确的受阻操作 |
+| `scripts/worker-recovery.mjs` | 结构化故障分类、官方额度恢复条件和宿主处理建议 |
 | `scripts/goal-workspaces.mjs` | 独立 Git worktree、源码基线、产物范围检查与串行集成 |
 | `scripts/quality.mjs` | 任务标准校验、推理建议、验收证据规则和质量状态 |
 | `scripts/destination.mjs` / `codex-config.mjs` | 本地解析实际 provider/endpoint（Codex 使用其生效配置和登录类型），显式识别宿主 |
@@ -21,16 +24,26 @@
 
 `AGENT_BRIDGE_HOST` 支持 `codex / claude / zcode / hermes / generic`，未配置时为 `generic`；客户端名称不作为授权证据。可用 `AGENT_BRIDGE_NODE_PATH` 指定 Node 路径。worker 路径可用 `ZCODE_WORKER_ENTRY`、`CLAUDE_WORKER_ENTRY`、`CODEX_WORKER_ENTRY`（及 `CODEX_HOME`）、`HERMES_WORKER_PYTHON` 配置。
 
+## 运行数据目录
+
+新建预检、任务、目标及运行时文件统一保存在项目的 `.agent-bridge/`。历史 `.ai/` 记录保留，不会自动迁移或删除；升级前应结束或取消仍在运行的旧任务。旧记录含绝对路径，且 `.ai/` 可能属于其他应用，不要手工整体重命名该目录。
+
+新版不会直接接管旧 `.ai/tasks/` 或 `.ai/goals/` 记录，读取这些路径时会提示使用旧版完成或取消。不要在同一项目并行运行新旧两版。`.ai/` 现在按普通项目内容处理；若其中保留了大量旧日志或工作区，请将源码范围明确限定到相关目录。
+
 ## Worker
 
 | worker | 运行时 | 目的地预检 | 原生续接 |
 | --- | --- | --- | --- |
 | `zcode` | Z Code app-server | 本地 provider 配置解析 baseUrl | 会话 `session/resume` |
-| `claude` | Claude Code 无头 CLI | `settings.json` 中的第三方推理配置 | 隔离 profile 中的 `--resume` 会话 |
+| `claude` | Claude Code 无头 CLI | 原生订阅登录，或显式 API 配置 | 对应原生/隔离 profile 中的 `--resume` 会话 |
 | `codex` | Codex CLI app-server | 生效配置的默认 provider 与登录类型 | 线程 `thread/resume` |
 | `hermes` | Hermes AIAgent 隔离 profile | 既有 zai 配置 | 无（检查点续接） |
 
 Codex 通过本地 app-server 的 `config/read` 与 `account/read` 解析项目生效配置，只派发当前默认 provider。支持自定义 `model_providers.<id>.base_url`、内置 ChatGPT 登录与 API Key 路由；无法确定目的地时预检明确失败。只读取登录类型，不读取或保存认证凭据。启动时核对 `thread/start` / `thread/resume` 返回的 provider/model 与派发一致；沙箱按模式取 `read-only` / `workspace-write`，审批策略为 `on-request`，审批请求返回适配器并拒绝、作为阻塞上报，绝不自动批准。worker 禁用子 agent、Hooks、插件、MCP 和 Apps。
+
+Claude 默认 `CLAUDE_WORKER_AUTH_MODE=auto`：没有显式 API 配置时使用既有原生 profile 的订阅登录，通过 `claude auth status --json` 验证登录类型；已有 API 配置仍优先。可显式设为 `native` 或 `api`，但不得为了绕过失败静默修改模式。原生模式不复制 OAuth 凭据，也不启用 API 模式的 `--bare`；认证来源与模型权限验证分别记录。模型目录中的原生别名和登录成功均不等于一次真实推理已通过。
+
+Z Code 使用本机 app-server 及已有配置。当运行时要求宿主提供桌面账号代理时，Bridge 返回 `native_account_bridge_required`，保留真实失败阶段；不会把空目录归因为订阅到期，不提取桌面凭据，也不会静默改用 API Key。当前实现提供这类阻塞诊断，未宣称所有 Z Code 版本的原生订阅已经接通。
 
 ## 调用约定
 
@@ -44,13 +57,17 @@ Codex 通过本地 app-server 的 `config/read` 与 `account/read` 解析项目�
 
 宿主核对实际地址与用户授权后，以相同参数调用 `dispatch_task`，再提供预检返回的 `prepared_ref` 和 `destination.endpoint`（作为 `endpoint`），并分配 `request_id`。预检绑定范围、模型、模式、宿主和运行时；目的地在提交和 worker 启动时重新核对。该机制不证明人类授权，也不限制操作系统文件访问。预检 30 分钟有效期只约束新的提交：过期阻止新派发，但绝不终止已开始的任务，也不影响状态读取、结果或检查点。
 
-同一 `request_id` 参数不变时返回原 job，包括失败或取消的任务。已有 job 的复用不启动 worker；参数冲突会拒绝。新工作使用新 ID。去重保证依赖 `.ai/tasks/` 记录仍然存在。
+同一 `request_id` 参数不变时返回原 job，包括失败或取消的任务。已有 job 的复用不启动 worker；参数冲突会拒绝。新工作使用新 ID。去重保证依赖 `.agent-bridge/tasks/` 记录仍然存在。
 
 `plan` 只开放读取/搜索；`edit` 开放文件修改，Z Code/Hermes/Codex 还可执行范围内命令（Codex 受其运行时沙箱约束）。Claude 的命令和测试由宿主执行。结果必须独立验收，失败不自动重试或换模型。
 
 ## 调度质量与验收
 
 宿主按更新后的 Skill 默认选择实际目录中的首选完整模型：普通任务用支持的 `high`，复杂开发、跨模块/平台集成和疑难修复用最高支持的推理档。`list_models` 提供各模型的 `recommended_effort`；未知的服务商专用级别不会被猜测排序，也不按名字推断模型排名。执行核心仍要求显式模型参数，保留用户选择，不暗中升级或降级。
+
+效率通过减少无效准备和往返改善：简单独立任务默认由宿主完成，明确委派时缩短任务卡和设计篇幅；同一任务复用当前模型目录与足够的直接授权，继续核对每次派发的实际目的地。续接只传新增事实、失败证据和剩余工作；适合并行的任务使用隔离工作区。验收说明实际源码/构建版本、端口、工作目录和环境，视觉任务保留已确认的参考基线。构建成功、文件有效和测试数量不能替代用户页面操作、视频镜头检查或实际听感。
+
+设计任务从目标状态获取 `design_instructions`，在预检前放入任务文本，其中含准确 schema、版本与 fingerprint、范围约束和最小有效示例。`validate_design_result(goal, source_job)` 只读取本目标的 worker 结果，一次返回字段、JSON fence、截断、范围和依赖错误；`submit_goal_design` 使用相同校验并冻结 schema 信息。只接受 worker 的真实输出，不自动把对象改成字符串列表或删除多余字段。格式通过后仍须独立检查方案内容并登记审核。
 
 新任务在 MCP 的 `task_contract` 或 CLI 的 `--task-contract-file` 中提供结构化交接。例如：
 
@@ -80,7 +97,7 @@ worker 返回并退出后，宿主独立检查文件和执行验证，再调用 
 
 ```json
 {
-  "job": "/absolute/project/.ai/tasks/job-id",
+  "job": "/absolute/project/.agent-bridge/tasks/job-id",
   "review_id": "settings-review-1",
   "checks": [
     {
@@ -95,7 +112,7 @@ worker 返回并退出后，宿主独立检查文件和执行验证，再调用 
 
 验收不得只转抄 worker 自述。每项标准必须恰好对应一个检查；`passed` 必须使用约定的验证类型。全部通过且 worker 无错误才得到 `quality.acceptanceStatus: accepted`；有失败项为 `changes_requested`，有未验证项为 `incomplete`。执行 `status` 保持不变，两者分开。Bridge 校验覆盖和证据类型，证据内容仍由宿主如实记录，不替代实际验证。
 
-验收记录保存在私有 `.ai/tasks/<job>/reviews/`，最新记录在 `review.json`，权限为 0600。相同 `review_id` 和证据重试复用已有记录，不启动推理，也不撤销更新的验收；改变证据需新 ID。结果或执行状态变化时既有验收标记 `stale`。验收反映记录时的验证，后续源码变化仍须重新验证。
+验收记录保存在私有 `.agent-bridge/tasks/<job>/reviews/`，最新记录在 `review.json`，权限为 0600。相同 `review_id` 和证据重试复用已有记录，不启动推理，也不撤销更新的验收；改变证据需新 ID。结果或执行状态变化时既有验收标记 `stale`。验收反映记录时的验证，后续源码变化仍须重新验证。
 
 单任务返修使用显式 `continue_task`，原 contract 和标准保持不变，失败/未验证项与证据自动进入交接提示；新任务记录 `reworkCount`。两次返修后提示宿主重新评估根因、拆分或模型，单任务执行器不自动循环或切换模型。显式启用 [Goal Loop](GOAL_LOOP.md) 时，串行目标由宿主通过 `advance_goal` 推进派发与续接；并行目标使用任务认领、启动、提交、评审和集成工具。两者都受累计预算约束。CLI 对应 `review --job DIR --review-id ID --review-file CHECKS_JSON`（文件内容是 checks 数组）；目标工具当前由 MCP 提供。
 
@@ -106,6 +123,16 @@ worker 返回并退出后，宿主独立检查文件和执行验证，再调用 
 默认执行没有总时长上限：不提供 `timeout_seconds` 时任务不会因为运行久而终止。显式提供的正数预算会被严格执行，范围为 1 秒至 30 天；预算按墙钟计算，活动不会顺延它。启动、目录查询与控制 RPC 保持独立的短超时；适配器对运行中的回合不设内部计时器。运行时或服务商自身的上下文、轮次及额度限制仍然适用，结束后可按检查点续接。
 
 货币类预算控制不被接受：Token/用量计数只是参考，不是费用、配额或订阅额度；不要把 `usage` 当作账单。单任务执行器只强制执行上面的显式时间预算；Goal Loop 另外限制累计步骤、返修、无进展及可选目标时长。
+
+Goal Loop 分别限制设计返修、实现返修、启动重试、格式修复和额度恢复，并在 `budget.blocked_actions` 中说明哪种操作受阻。用户要求交接或增加预算时用 `amend_goal` 记录实际授权，保留同一目标、已审方案、累计消耗和历史；详情见 [Goal Loop](GOAL_LOOP.md#分类预算与明确交接)。
+
+## 额度耗尽与恢复
+
+`task_recovery(job)` 根据运行时的结构化错误区分 `quota_exhausted / rate_limited / authentication / timeout / startup / unknown`，返回恢复条件；Token 数量、普通 429、空模型目录或模型回答中的描述不会自动认定为额度耗尽。
+
+目前只有 Codex 宿主上的原生 ChatGPT Codex worker 对接宿主官方重置工具。宿主先验证工具与 worker 使用同一账号，调用 `get_usage_limits` 读最新额度并说明可用重置条件，每次得到用户确认后调用 `consume_usage_reset`，随后再次查询。结果不确定时复用同一幂等 ID，避免重复消耗重置次数。
+
+`record_usage_reset` 接收原 `job`、UUID `reset_id`、`user_confirmed: true`、确认说明、官方工具 outcome 和复查证据；重置成功，或官方返回 `nothingToReset` 且确认额度已自然恢复时，所有适用限制窗口的最低剩余额度必须大于零，才记录 `quota_verified: true`。同一 reset ID 可追加后续额度复查，不重复兑换。该记录来源为 `host_reported_official_tool`，Bridge 不自行查询或操作账号后台。无重置额度、失败或未验证时不据此继续；额度已自然恢复则不需要消耗重置。验证成功后按原检查点和已完成产物续接，保留目标及全部验收历史。Z Code/Claude 主动重置接口未注册；只能依据已知官方恢复时间等待，或由用户明确选择替代路径。
 
 ## 任务进度
 

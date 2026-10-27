@@ -10,6 +10,8 @@ import { WORKERS, entryFor, workers } from './workers.mjs';
 import { hostName, destinationFor, endpoint } from './destination.mjs';
 import { readProgress } from './zcode-progress.mjs';
 import { taskContract, reviewChecks, qualitySummary, catalogGuidance } from './quality.mjs';
+import { classifyFailure, recoveryPlan } from './worker-recovery.mjs';
+import { validateLinkedDesign } from './design-link.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const ACTIVE = new Set(['queued', 'running', 'cancelling', 'orphaned']);
@@ -56,12 +58,15 @@ function directory(dir) {
 function jobDir(value) {
   if (!value) throw new Error('--job is required');
   const dir = fs.realpathSync(value);
+  if (path.basename(path.dirname(dir)) === 'tasks' && path.basename(path.dirname(path.dirname(dir))) === '.ai') {
+    throw new Error('Legacy .ai job: use the previous Agent Bridge version to finish or cancel it. New tasks use .agent-bridge; do not rename the old directory.');
+  }
   const s = readJSON(path.join(dir, 'state.json'));
-  if (s.schema !== 1 || s.job !== dir || path.dirname(dir) !== path.join(s.project, '.ai', 'tasks')) throw new Error('Invalid job directory');
+  if (s.schema !== 1 || s.job !== dir || path.dirname(dir) !== path.join(s.project, '.agent-bridge', 'tasks')) throw new Error('Invalid job directory');
   return dir;
 }
 function release(s) {
-  const lock = path.join(s.project, '.ai', 'zcode-worker.lock');
+  const lock = path.join(s.project, '.agent-bridge', 'zcode-worker.lock');
   try {
     if (readJSON(path.join(lock, 'owner.json')).id !== s.id) return;
     fs.unlinkSync(path.join(lock, 'owner.json'));
@@ -100,6 +105,12 @@ function brief(s) {
     ...(s.resume ? { continuation: { of: s.continuationOf, mode: s.resume.mode, previousSessionId: s.resume.sessionId || null } } : {}),
     elapsedSeconds: Math.round(((s.finishedAt || Date.now()) - s.createdAt) / 1000),
     exitCode: s.exitCode ?? null, usage: s.usage ?? null, error: s.error ?? null,
+    failure: s.failure || (s.error ? classifyFailure({}) : null),
+    diagnostics: s.diagnostics || null,
+    timings: { startup_ms: s.childStartedAt ? s.childStartedAt - s.createdAt : null,
+      execution_ms: s.childStartedAt && s.finishedAt ? s.finishedAt - s.childStartedAt : null,
+      first_runtime_output_ms: s.firstOutputAt ? s.firstOutputAt - s.createdAt : null,
+      review_wait_ms: review && s.finishedAt ? Date.parse(review.reviewedAt) - s.finishedAt : null },
     model: s.model, effort: s.effort, provider: s.provider || s.selectedModel?.providerId || null,
     selectionReason: s.selectionReason || null, selectedModel: s.selectedModel || progress?.selectedModel || null,
     effortEvidence: s.effortEvidence || { requested: s.effort, sentToRuntime: null, runtimeConfirmed: null, providerConfirmed: null, parameter: null, supportedLevels: [], confirmationSource: null },
@@ -141,7 +152,7 @@ function promptFor(s) {
     `Read the task card at ${path.join(s.job, 'task.md')}. Read relevant project instructions and only the source needed for that task.\n` +
     continuation + contract +
     (s.resume?.reviewFeedback?.length ? `Previous host review found these failed or unverified items: ${JSON.stringify(s.resume.reviewFeedback)}. Address this feedback and preserve already-passing behavior.\n` : '') +
-    `Preserve existing user changes. Do not modify .ai task metadata. Do not start other agents or delegate back to the host. ` +
+    `Preserve existing user changes. Do not modify .agent-bridge task metadata. Do not start other agents or delegate back to the host. ` +
     `Do not commit, push, deploy, install dependencies, modify global configuration, or contact external services unless the task explicitly includes that action.\n` +
     (s.mode === 'plan' ? `This is an analysis-only task: do not edit project files.\n` : '') +
     `If a permission or missing requirement prevents progress, report it; do not bypass it.\n` +
@@ -213,7 +224,7 @@ const selectionFingerprint = s => hash(JSON.stringify({ task: s.task, worker: s.
 // checkpoint-based continuation (a fresh session seeded with recorded state).
 const NATIVE_RESUME = { zcode: true, codex: true, claude: true, hermes: false };
 function projectArtifacts(s) {
-  const allowed = file => !file.startsWith('.ai/') && (s.readScope || ['.']).some(p => p === '.' || file === p || file.startsWith(p + '/'));
+  const allowed = file => !file.startsWith('.agent-bridge/') && (s.readScope || ['.']).some(p => p === '.' || file === p || file.startsWith(p + '/'));
   try {
     const raw = execFileSync('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd: s.project, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1024 * 1024 });
     const records = raw.split('\0'), observed = [];
@@ -257,6 +268,7 @@ function scopeTargets(project, readScope) {
 }
 
 async function prepare(o) {
+  const started = Date.now();
   const selected = selection(o);
   const entry = selected.worker === 'hermes' ? path.resolve(entryFor(selected.worker)) : fs.realpathSync(entryFor(selected.worker));
   if (!exists(entry)) throw new Error('Worker runtime is not installed: ' + selected.worker);
@@ -264,9 +276,9 @@ async function prepare(o) {
   const readTargets = scopeTargets(selected.project, selected.readScope);
   const preparedRef = randomBytes(16).toString('hex');
   const expiresAt = Date.now() + 30 * 60 * 1000;
-  directory(path.join(selected.project, '.ai')); directory(path.join(selected.project, '.ai', 'preparations'));
-  const record = { schema: 1, preparedRef, expiresAt, fingerprint: selectionFingerprint(selected), entry, destination, readTargets };
-  atomic(path.join(selected.project, '.ai', 'preparations', preparedRef + '.json'), record);
+  directory(path.join(selected.project, '.agent-bridge')); directory(path.join(selected.project, '.agent-bridge', 'preparations'));
+  const record = { schema: 1, preparedRef, expiresAt, fingerprint: selectionFingerprint(selected), entry, destination, readTargets, preparation_ms: Date.now() - started };
+  atomic(path.join(selected.project, '.agent-bridge', 'preparations', preparedRef + '.json'), record);
   output({ ...record, host: selected.host, worker: selected.worker, project: selected.project, provider: selected.provider,
     model: selected.model, effort: selected.effort, mode: selected.mode, timeoutSeconds: selected.timeout,
     readScope: selected.readScope, task: selected.task, taskContract: selected.taskContract,
@@ -277,8 +289,8 @@ async function prepare(o) {
 
 async function verifyPreparation(o, selected, entry) {
   if (!/^[a-f0-9]{32}$/.test(o['prepared-ref'] || '') || !o.endpoint) throw new Error('Run prepare first, verify user authorization, then submit with --prepared-ref and --endpoint.');
-  const dir = path.join(selected.project, '.ai', 'preparations');
-  for (const d of [path.join(selected.project, '.ai'), dir]) if (fs.lstatSync(d).isSymbolicLink() || !fs.statSync(d).isDirectory()) throw new Error('Invalid preparation directory');
+  const dir = path.join(selected.project, '.agent-bridge', 'preparations');
+  for (const d of [path.join(selected.project, '.agent-bridge'), dir]) if (fs.lstatSync(d).isSymbolicLink() || !fs.statSync(d).isDirectory()) throw new Error('Invalid preparation directory');
   const file = path.join(dir, o['prepared-ref'] + '.json');
   if (fs.lstatSync(file).isSymbolicLink()) throw new Error('Invalid preparation reference');
   const record = readJSON(file);
@@ -286,7 +298,7 @@ async function verifyPreparation(o, selected, entry) {
   if (record.fingerprint !== selectionFingerprint(selected) || record.entry !== entry) throw new Error('Task, host, scope or runtime changed since preparation; prepare again.');
   if (JSON.stringify(record.readTargets) !== JSON.stringify(scopeTargets(selected.project, selected.readScope))) throw new Error('Read scope targets changed since preparation; prepare again.');
   const actual = await destinationFor(selected.worker, selected.provider, selected.worker === 'zcode' ? workerEnv(entry) : process.env, selected.project);
-  if (record.destination?.provider !== actual.provider || record.destination?.endpoint !== actual.endpoint || endpoint(o.endpoint) !== actual.endpoint) throw new Error('Inference destination changed since preparation; prepare again and verify authorization.');
+  if (JSON.stringify(record.destination) !== JSON.stringify(actual) || endpoint(o.endpoint) !== actual.endpoint) throw new Error('Inference destination changed since preparation (including authentication); prepare again and verify authorization.');
   return { destination: actual, readTargets: record.readTargets };
 }
 
@@ -297,14 +309,14 @@ function reserveEntry(selected) {
   return entry;
 }
 function checkProjectLock(project) {
-  const lock = path.join(project, '.ai', 'zcode-worker.lock');
+  const lock = path.join(project, '.agent-bridge', 'zcode-worker.lock');
   if (exists(lock) && exists(path.join(lock, 'owner.json'))) {
     const owner = readJSON(path.join(lock, 'owner.json')); getState(jobDir(owner.job));
     if (exists(lock)) throw new Error('A worker already owns this project: ' + owner.job);
   }
 }
 async function launch(job, s, task) {
-  const lock = path.join(s.project, '.ai', 'zcode-worker.lock');
+  const lock = path.join(s.project, '.agent-bridge', 'zcode-worker.lock');
   let child, ownsLock = false;
   try {
     s.baselineArtifacts = projectArtifacts(s);
@@ -353,12 +365,12 @@ async function submit(o) {
   if (o['request-id'] !== undefined && !/^[A-Za-z0-9._:-]{1,128}$/.test(o['request-id'])) throw new Error('request_id must contain 1–128 letters, digits, dots, underscores, colons or hyphens.');
   const fingerprint = requestId ? hash(selectionFingerprint(selected) + '\n' + (o.endpoint || '')) : null;
   const id = requestId ? 'request-' + hash(requestId) : new Date().toISOString().replace(/[-:.]/g, '') + '-' + randomBytes(4).toString('hex');
-  const job = path.join(project, '.ai', 'tasks', id);
+  const job = path.join(project, '.agent-bridge', 'tasks', id);
   if (requestId && exists(job)) return reuseRequest(job, requestId, fingerprint, wait);
   checkProjectLock(project);
   const entry = reserveEntry(selected);
   const { destination, readTargets } = await verifyPreparation(o, selected, entry);
-  directory(path.join(project, '.ai')); directory(path.join(project, '.ai', 'tasks'));
+  directory(path.join(project, '.agent-bridge')); directory(path.join(project, '.agent-bridge', 'tasks'));
   // The deterministic request directory is an exclusive, durable reservation.
   // Concurrent retries can inspect it but can never launch a second supervisor.
   try { fs.mkdirSync(job, { mode: 0o700 }); }
@@ -388,7 +400,7 @@ async function continueJob(o) {
   const requestId = o['request-id'];
   const fingerprint = hash(selectionFingerprint(selected) + '\n' + (o.endpoint || '') + '\ncontinue:' + origDir);
   const id = 'request-' + hash(requestId);
-  const job = path.join(project, '.ai', 'tasks', id);
+  const job = path.join(project, '.agent-bridge', 'tasks', id);
   if (exists(job)) {
     if (readJSON(path.join(job, 'state.json')).previousJob !== origDir) throw new Error('request_id is already in use; intentional continuation needs a fresh request_id.');
     return reuseRequest(job, requestId, fingerprint, wait);
@@ -419,7 +431,7 @@ async function continueJob(o) {
   if (orig.readTargets && JSON.stringify(orig.readTargets) !== JSON.stringify(readTargets)) throw new Error('Continuation read scope targets changed; start a new dispatch and verify authorization.');
   if (orig.destination && JSON.stringify(orig.destination) !== JSON.stringify(destination)) throw new Error('Continuation destination changed; start a new dispatch and verify authorization.');
   checkProjectLock(project);
-  directory(path.join(project, '.ai')); directory(path.join(project, '.ai', 'tasks'));
+  directory(path.join(project, '.agent-bridge')); directory(path.join(project, '.agent-bridge', 'tasks'));
   try { fs.mkdirSync(job, { mode: 0o700 }); }
   catch (e) { if (e.code === 'EEXIST') return reuseRequest(job, requestId, fingerprint, wait); throw e; }
   const s = { schema: 1, id, job, project, worker, mode, model, effort, provider: o.provider, selectionReason, transport, timeout, entry,
@@ -469,6 +481,7 @@ function acceptResult(s, result) {
   s.selectedModel = result.model || null; s.providerLabel = result.providerLabel || null;
   s.effortEvidence = result.effortEvidence || null;
   s.usage = result.usage || null; s.projection = result.projection || null;
+  s.failure = result.failure || null;
   s.notes = result.notes || [];
   if (s.effortEvidence?.requested !== undefined && s.effortEvidence.requested !== s.effort) s.notes.push('Adapter reasoning request differs from the dispatched effort.');
   if (s.effort !== 'provider-default' && s.effortEvidence?.runtimeConfirmed && s.effortEvidence.runtimeConfirmed !== s.effort) s.notes.push('Runtime confirmed a different reasoning effort.');
@@ -493,7 +506,12 @@ function readReview(s) {
   if (fs.lstatSync(file).isSymbolicLink()) throw new Error('Invalid review record');
   const review = readJSON(file);
   if (review.schema !== 1 || review.jobId !== s.id || review.contractFingerprint !== hash(JSON.stringify(s.taskContract))) throw new Error('Review record does not match the job contract');
-  return review.resultFingerprint === reviewResultFingerprint(s) ? review : { ...review, recordedStatus: review.status, status: 'stale' };
+  let current = review.resultFingerprint === reviewResultFingerprint(s);
+  if (current && review.status === 'accepted') {
+    try { const validation = validateLinkedDesign(s.job); if (validation && !validation.valid) current = false; }
+    catch { current = false; }
+  }
+  return current ? review : { ...review, recordedStatus: review.status, status: 'stale' };
 }
 function reviewResultFingerprint(s) {
   const file = path.join(s.job, 'result.md');
@@ -508,6 +526,10 @@ function recordReview(dir, o) {
   const checks = reviewChecks(s.taskContract, readJSON(o['review-file']));
   const status = checks.some(c => c.status === 'failed') ? 'changes_requested' : checks.some(c => c.status === 'unverified') ? 'incomplete' : 'accepted';
   if (status === 'accepted' && s.status !== 'ready_for_review') throw new Error('Only ready_for_review jobs can be accepted; inspect worker errors first');
+  if (status === 'accepted') {
+    const validation = validateLinkedDesign(dir);
+    if (validation && !validation.valid) throw new Error('Design prevalidation failed before acceptance: ' + validation.errors.map(e => e.path + ': ' + e.message).join('; '));
+  }
   const record = { schema: 1, id: o['review-id'], jobId: s.id, host: s.host,
     contractFingerprint: hash(JSON.stringify(s.taskContract)), resultFingerprint: reviewResultFingerprint(s), status,
     checks: checks.map(c => ({ ...c, evidence: redact(c.evidence) })), reviewedAt: new Date().toISOString() };
@@ -555,7 +577,7 @@ async function run(dir) {
     if (s.readTargets && JSON.stringify(s.readTargets) !== JSON.stringify(scopeTargets(s.project, s.readScope))) throw new Error('Read scope targets changed before worker startup; prepare again.');
     if (s.destination) {
       const actual = await destinationFor(s.worker, s.provider, s.worker === 'zcode' ? workerEnv(s.entry) : process.env, s.project);
-      if (actual.endpoint !== s.destination.endpoint) throw new Error('Inference destination changed before worker startup; prepare again.');
+      if (JSON.stringify(actual) !== JSON.stringify(s.destination)) throw new Error('Inference destination changed before worker startup (including authentication); prepare again.');
     }
     const prompt = promptFor(s);
     atomic(path.join(dir, 'prompt.md'), prompt);
@@ -567,8 +589,9 @@ async function run(dir) {
       ? ['--resume', s.resume.sessionId] : [];
     const command = adapter ? [path.join(path.dirname(SELF), adapter), dir, ...resumeArgs] : argv;
     child = spawn(s.worker === 'hermes' ? s.entry : process.execPath, command, { cwd: s.project, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: s.worker === 'zcode' || !s.worker ? workerEnv(s.entry) : { ...process.env, NO_COLOR: '1' } });
-    s.childPid = child.pid || null; save(); event({ type: 'started', mode: s.mode, childPid: s.childPid, entry: s.entry, resume: s.resume || null });
+    s.childPid = child.pid || null; s.childStartedAt = Date.now(); save(); event({ type: 'started', mode: s.mode, childPid: s.childPid, entry: s.entry, resume: s.resume || null });
     const capture = fd => chunk => {
+      s.firstOutputAt ||= Date.now();
       total += chunk.length;
       if (total <= LIMIT) fs.writeSync(fd, chunk);
       else stop('output_limit');
@@ -610,6 +633,7 @@ async function run(dir) {
     }
   } catch (e) {
     signalGroup('SIGKILL'); s.status = reason || 'failed'; s.error = redact(e.message);
+    s.failure = e.failure || classifyFailure(e);
     event({ type: 'error', message: s.error });
   } finally {
     clearTimeout(timer); clearTimeout(killTimer); clearInterval(heartbeat);
@@ -617,6 +641,15 @@ async function run(dir) {
     signalGroup('SIGKILL');
     process.off('SIGTERM', interrupted); process.off('SIGINT', interrupted);
     s.finishedAt = Date.now();
+    const diagnosticFile = path.join(dir, 'adapter-diagnostic.json');
+    if (exists(diagnosticFile) && !fs.lstatSync(diagnosticFile).isSymbolicLink()) {
+      try {
+        s.diagnostics = readJSON(diagnosticFile);
+        s.failure = classifyFailure(s.diagnostics);
+        if (s.failure.kind === 'unknown' && ['session/create', 'model_catalog', 'initialize'].includes(s.diagnostics.stage)) s.failure.kind = 'startup';
+      } catch {}
+    }
+    if (s.error && !s.failure) s.failure = classifyFailure(reason === 'timed_out' ? { code: 'timeout' } : {});
     // Publish terminal state only after its final checkpoint is durable.
     try { writeCheckpoint(dir, s); } catch { s.checkpointError = 'Checkpoint could not be saved; continuation is unavailable.'; }
     save();
@@ -649,7 +682,7 @@ async function main() {
     const { stdout } = await promisify(execFile)(worker === 'hermes' ? entryFor(worker) : process.execPath, [path.join(path.dirname(SELF), adapter), '--models', project], { timeout: 45000, maxBuffer: 1024 * 1024 });
     return output(catalogGuidance(JSON.parse(stdout)));
   }
-  if (!['_run', 'status', 'result', 'review', 'collect', 'cancel'].includes(o.command)) throw new Error('Unknown command: ' + o.command);
+  if (!['_run', 'status', 'result', 'review', 'collect', 'cancel', 'recovery'].includes(o.command)) throw new Error('Unknown command: ' + o.command);
   const dir = jobDir(o.job);
   if (o.command === '_run') return run(dir);
   if (o.command === 'review') return recordReview(dir, o);
@@ -676,9 +709,10 @@ async function main() {
   }
   if (o.wait !== undefined) await waitFor(dir, seconds(o.wait, 1, 55));
   const s = getState(dir);
+  if (o.command === 'recovery') return output(recoveryPlan(s, hostName()));
   if (o.command === 'result') return output({ ...brief(s), review: readReview(s), summary: exists(path.join(dir, 'result.md')) ? fs.readFileSync(path.join(dir, 'result.md'), 'utf8') : null });
   output(brief(s));
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === SELF) {
-  main().catch(e => { output({ error: redact(e.message) }); process.exitCode = 1; });
+  main().catch(e => { output({ error: redact(e.message), failure: e.failure || classifyFailure(e) }); process.exitCode = 1; });
 }

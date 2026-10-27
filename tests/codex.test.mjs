@@ -159,7 +159,7 @@ test('codex worker is discoverable and its destination comes from config.toml', 
   assert.deepEqual(catalog.models[0].reasoning_levels, ['low', 'high']);
   const prepared = await f.invoke('prepare', '--task-file', f.card('Synthetic codex preflight'), ...f.selection());
   assert.equal(prepared.inferenceDispatched, false);
-  assert.deepEqual(prepared.destination, { provider: 'zhipu', endpoint: 'http://127.0.0.1:9000' });
+  assert.deepEqual(prepared.destination, { provider: 'zhipu', endpoint: 'http://127.0.0.1:9000', authMode: 'provider_config' });
   // Built-in login routing is resolved locally without an inference call.
   fs.writeFileSync(path.join(f.codexHome, 'config.toml'), 'model = "gpt-test"\n');
   const builtin = await f.invoke('prepare', '--task-file', f.card('builtin provider'),
@@ -307,7 +307,7 @@ test('expired preparation blocks only new dispatch; running jobs and checkpoints
   assert.equal(finished.status, 'ready_for_review');
   assert.equal(finished.sessionId, 'th_fixture_1');
   assert.ok(fs.existsSync(path.join(running.job, 'checkpoint.json')));
-  const record = path.join(f.project, '.ai', 'preparations', prepared.preparedRef + '.json');
+  const record = path.join(f.project, '.agent-bridge', 'preparations', prepared.preparedRef + '.json');
   const data = JSON.parse(fs.readFileSync(record, 'utf8'));
   data.expiresAt = 0;
   fs.writeFileSync(record, JSON.stringify(data));

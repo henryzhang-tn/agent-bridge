@@ -24,7 +24,7 @@ function fixture(t) {
   t.after(() => fs.rmSync(project, { recursive: true, force: true }));
   fs.mkdirSync(path.join(project, 'src'));
   for (const file of ['a', 'b', 'c', 'd']) fs.writeFileSync(path.join(project, 'src', file + '.txt'), 'initial ' + file + '\n');
-  fs.writeFileSync(path.join(project, '.gitignore'), '.ai/\n');
+  fs.writeFileSync(path.join(project, '.gitignore'), '.agent-bridge/\n');
   git(project, 'init', '-q');
   git(project, 'config', 'user.name', 'Goal Fixture');
   git(project, 'config', 'user.email', 'goal-fixture@example.test');
@@ -38,7 +38,7 @@ function fixture(t) {
       return structuredClone(jobs.get(args.job));
     }
     if (name === 'dispatch_task' || name === 'continue_task') {
-      const job = path.join(args.project, '.ai/tasks/request-' + hash(args.request_id));
+      const job = path.join(args.project, '.agent-bridge/tasks/request-' + hash(args.request_id));
       if (!jobs.has(job)) {
         const state = { schema: 1, id: path.basename(job), job, project: args.project,
           host: process.env.AGENT_BRIDGE_HOST || 'generic', requestId: args.request_id,
@@ -71,7 +71,7 @@ function fixture(t) {
 }
 
 function artifactFixture(f, goalId, file = 'a') {
-  const baseline = inspectProject(f.project), goal = path.join(f.project, '.ai/goals', goalId);
+  const baseline = inspectProject(f.project), goal = path.join(f.project, '.agent-bridge/goals', goalId);
   const workspace = createWorkspace({ project: f.project, goal, workspace_id: 'attempt-1', base_revision: baseline.base_revision });
   fs.writeFileSync(path.join(workspace.path, 'src', file + '.txt'), 'changed ' + file + '\n');
   const artifact = collectArtifact({ workspace, allowed_edits: ['src/' + file + '.txt'], read_scope: ['src'], output_dir: path.join(goal, 'artifacts/first') });
@@ -256,7 +256,7 @@ test('unchanged failed work cannot hide no progress behind another task or cosme
 });
 
 test('artifact collection rejects edits outside the task scope before creating an acceptable artifact', t => {
-  const f = fixture(t), baseline = inspectProject(f.project), goal = path.join(f.project, '.ai/goals/scope');
+  const f = fixture(t), baseline = inspectProject(f.project), goal = path.join(f.project, '.agent-bridge/goals/scope');
   const workspace = createWorkspace({ project: f.project, goal, workspace_id: 'attempt-1', base_revision: baseline.base_revision });
   fs.writeFileSync(path.join(workspace.path, 'src/a.txt'), 'allowed edit\n');
   fs.writeFileSync(path.join(workspace.path, 'src/b.txt'), 'unauthorized edit\n');
@@ -275,7 +275,7 @@ test('stale integration preimages never overwrite newer target source', t => {
 
 test('two goals targeting one checkout honor the same live integration lock', t => {
   const f = fixture(t), first = artifactFixture(f, 'goal-a', 'a'), second = artifactFixture(f, 'goal-b', 'b');
-  const lock = path.join(f.project, '.ai/integration.lock');
+  const lock = path.join(f.project, '.agent-bridge/integration.lock');
   // Fault injection models another live integrator. Both independent goal IDs
   // must fail at the repository lock, before either target can be modified.
   fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token: 'independent-live-integrator' }));
@@ -295,7 +295,7 @@ test('retrying a blocked integration cannot silently absorb another goal\'s targ
   const f = fixture(t), card = taskCard('b', 'b'), goal = await makeGoal(f, [card, taskCard('later', 'c')]);
   const claim = await claimTask(f, goal, 'b', 'worker-1'), submitted = await submitWorker(f, claim, card);
   await reviewTask(f, claim, submitted);
-  const other = artifactFixture(f, 'other-goal', 'a'), lock = path.join(f.project, '.ai/integration.lock');
+  const other = artifactFixture(f, 'other-goal', 'a'), lock = path.join(f.project, '.agent-bridge/integration.lock');
   fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token: 'temporary-live-integrator' }));
   const integration = owner(claim, 'blocked-integrate');
   await assert.rejects(f.call('integrate_goal_task', integration), /integration.*running/i);

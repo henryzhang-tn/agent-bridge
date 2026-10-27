@@ -6,7 +6,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
 import { hostName } from './destination.mjs';
+import { entryFor } from './workers.mjs';
+import { validateGoalDesign } from './design-link.mjs';
+import { recordUsageReset } from './usage-reset.mjs';
 import { contractSchema, checksSchema, validateValue } from './quality.mjs';
 import { goalTools, callGoalTool } from './goals.mjs';
 import { parallelTools, isParallelGoal, callParallelGoalTool } from './parallel-goals.mjs';
@@ -35,7 +39,16 @@ export const tools = [
   ...goalTools,
   ...parallelTools,
   { name: 'list_workers', description: 'List installed worker runtimes and the configured host. Installation does not prove configuration, model entitlement or authorization. The current host agent dispatches and accepts results; workers must not delegate recursively.', inputSchema: schema({}, []), annotations: annotations(true) },
-  { name: 'list_models', description: 'Discover provider/model IDs and reasoning levels for one worker without sending an inference prompt. May query its configured provider catalog or create a local discovery session. Catalog source is reported; local config is not proof of entitlement. Reuse within the task.', inputSchema: schema({ worker, project }, ['worker', 'project']), annotations: annotations(false, true) },
+  { name: 'list_models', description: 'Discover provider/model IDs and reasoning levels without inference. Reuses a bounded process-local catalog cache keyed by runtime, project and configuration; set refresh after login or subscription changes. Destination and authentication are still checked freshly at dispatch. Catalog is not proof of entitlement.', inputSchema: schema({ worker, project, refresh: { type: 'boolean' } }, ['worker', 'project']), annotations: annotations(false, true) },
+  { name: 'validate_design_result', description: 'Read-only prevalidation of a goal-linked design worker result before content acceptance. Returns all format/schema/scope/dependency errors, exact schema version and fingerprints. Does not edit the worker result or approve its design.', inputSchema: schema({ goal: text('Absolute goal directory.', 4096), source_job: job }, ['goal', 'source_job']), annotations: annotations(true) },
+  { name: 'task_recovery', description: 'Read structured failure classification and recovery options. Distinguishes quota exhaustion, transient rate limit, auth and startup failure. Never infers quota from token usage, redeems resets, approves actions or restarts a worker. Official host reset requires separate user confirmation each time.', inputSchema: schema({ job }, ['job']), annotations: annotations(true) },
+  { name: 'record_usage_reset', description: 'Record host evidence after an explicitly confirmed official subscription reset and fresh quota verification. Bridge does not execute the reset. Supports Codex ChatGPT worker on the Codex host only; verify the same account first. Use the same official idempotency UUID after uncertain outcomes. Does not clear budgets or automatically replay a task.', inputSchema: schema({
+    job, reset_id: { ...text('Official reset idempotency UUID.', 36), pattern: '^[0-9a-fA-F-]{36}$' },
+    user_confirmed: { type: 'boolean', const: true }, confirmation: text('Direct user confirmation for this redemption; no account secrets.', 2000),
+    outcome: { type: 'string', enum: ['reset', 'alreadyRedeemed', 'noCredit', 'nothingToReset', 'failed'] },
+    remaining_percent: { type: 'number', minimum: 0, maximum: 100, description: 'Fresh minimum remaining percentage across every applicable limiting window for the same worker account; never choose only a non-exhausted window.' },
+    evidence: text('Official reset result and subsequent fresh usage check, including same-account verification. Never include tokens or credentials.', 4000),
+  }, ['job', 'reset_id', 'user_confirmed', 'confirmation', 'outcome', 'evidence']), annotations: annotations(false) },
   { name: 'prepare_dispatch', description: 'Resolve the selected worker destination from local configuration and bind the task, host, runtime, scope and selection to a 30-minute preparation reference. Sends no inference prompt or catalog request. Returns actual endpoint and task scope for host authorization review. Reference is not user approval. Expiry only blocks new dispatch; it never terminates running work. Re-preparing an unchanged destination/scope does not require re-asking already-sufficient direct authorization.', inputSchema: schema(selection, requiredSelection), annotations: annotations(false) },
   { name: 'dispatch_task', description: 'After prepare_dispatch and direct user authorization for its actual destination and scope, execute the unchanged selection. Supply prepared_ref and its endpoint. Destination changes fail before inference. No defaults, silent fallback, recursive workers or automatic approval. One lock per project. Without an explicit timeout_seconds there is no total-time deadline. Returns an async job requiring host acceptance. Monetary budgets are not accepted: token/usage counters are not money or quota.', inputSchema: schema({
     ...selection,
@@ -72,14 +85,48 @@ async function run(args) {
     });
     return JSON.parse(stdout);
   } catch (e) {
-    let error;
-    try { error = JSON.parse(e.stdout).error; } catch {}
+    let error, details;
+    try { const parsed = JSON.parse(e.stdout); error = parsed.error; details = parsed.failure; } catch {}
     // Do not reflect raw stderr, provider logs or credential-bearing config.
     const failure = new Error(error || 'Bridge command failed; inspect the local job logs if a job was created.');
     // A normal CLI rejection is distinguishable from a timeout or a lost transport reply.
     failure.bridgeCommandExited = typeof error === 'string' && Number.isInteger(e.code) && e.code !== 0 && !e.killed && !e.signal;
+    if (details) failure.failure = details;
     throw failure;
   }
+}
+
+const catalogs = new Map();
+const catalogRequests = new Map();
+function catalogKey(args) {
+  const stamp = file => { try { const s = fs.statSync(file); return [file, s.size, s.mtimeMs]; } catch { return [file, null]; } };
+  const home = os.homedir();
+  const files = [entryFor(args.worker), process.env.CLAUDE_WORKER_SETTINGS || path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json'),
+    path.join(process.env.CLAUDE_CONFIG_DIR || home, '.claude.json'), path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), '.config.json'),
+    path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'),
+    path.join(process.env.HERMES_WORKER_HOME || path.join(home, '.hermes'), 'config.yaml'),
+    path.join(process.env.HERMES_WORKER_HOME || path.join(home, '.hermes'), '.env'),
+    process.env.ZCODE_BUILTIN_PROVIDER_CONFIG_FILE, process.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE || path.join(home, '.zcode/v2/provider_config.json')].filter(Boolean);
+  let parent = fs.realpathSync(args.project);
+  while (true) {
+    files.push(path.join(parent, '.codex/config.toml'));
+    const next = path.dirname(parent); if (next === parent) break; parent = next;
+  }
+  return createHash('sha256').update(JSON.stringify([args.worker, fs.realpathSync(args.project), files.map(stamp), process.env])).digest('hex');
+}
+async function discoverModels(args) {
+  const key = catalogKey(args), saved = catalogs.get(key), now = Date.now();
+  if (!args.refresh && saved && now < saved.expiresAt) return { ...structuredClone(saved.value), cache: { hit: true, age_ms: now - saved.at, expires_at: saved.expiresAt } };
+  if (catalogRequests.has(key)) return structuredClone(await catalogRequests.get(key));
+  const request = (async () => {
+    const value = await run(['models', '--worker', args.worker, '--project', args.project]);
+    const expiresAt = Date.now() + (value.status === 'needs_attention' || !value.models?.length ? 10000 : 300000);
+    if (catalogs.size >= 32) catalogs.delete(catalogs.keys().next().value);
+    catalogs.set(key, { value: structuredClone(value), at: Date.now(), expiresAt });
+    return { ...value, cache: { hit: false, age_ms: 0, expires_at: expiresAt } };
+  })();
+  catalogRequests.set(key, request);
+  try { return await request; } finally { catalogRequests.delete(key); }
 }
 
 export async function callTool(name, args) {
@@ -91,7 +138,10 @@ export async function callTool(name, args) {
   }
   if (goalTools.some(t => t.name === name)) return callGoalTool(name, args, callTool);
   if (name === 'list_workers') return run(['workers']);
-  if (name === 'list_models') return run(['models', '--worker', args.worker, '--project', args.project]);
+  if (name === 'list_models') return discoverModels(args);
+  if (name === 'validate_design_result') return validateGoalDesign(args.goal, args.source_job);
+  if (name === 'task_recovery') return run(['recovery', '--job', args.job]);
+  if (name === 'record_usage_reset') { await run(['status', '--job', args.job]); return recordUsageReset(args); }
   if (name === 'record_review') {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-bridge-review-')); fs.chmodSync(temp, 0o700);
     const file = path.join(temp, 'checks.json');
@@ -136,7 +186,7 @@ async function handle(message) {
     const requested = message.params?.protocolVersion;
     return reply({ protocolVersion: supported.includes(requested) ? requested : '2025-11-25', capabilities: { tools: {} },
       serverInfo: { name: 'agent-bridge', version },
-      instructions: `The ${hostName()} host agent chooses workers/models using a quality-first policy and independently accepts results. New tasks should include task_contract with verifiable criteria. Discover, prepare_dispatch, verify user authorization for the actual endpoint and scope, then dispatch_task. For a serial goal loop, create_goal freezes participants/scope/limits; advance_goal dispatches prepared turns. For host participation and parallel workers, create_parallel_goal requires a clean Git baseline; plan_goal_tasks defines dependencies, claim_goal_task allocates an isolated workspace, and start_goal_task starts host work or prepared worker execution in that exact workspace. submit_goal_task captures artifacts, review_goal_task verifies them, and integrate_goal_task serializes integration. Host edits require a separate worker review. delegation_level freezes low/medium/high/max (default medium), independent of model effort and worker count. high/max require a plan-mode worker design, submit_goal_design from its accepted structured result and review_goal_design before executing exact approved tasks. max confines host tasks to read-only review and orchestration; never silently take over or lower the level. Both modes use goal_status, scoped messages, pause/cancel/reconcile and record_goal_review against the final integrated source snapshot. Status/reconcile never start inference. After independent child-task checks use record_review; ready_for_review is not acceptance. Preparation references, goal records and client identity are not approval. Workers must not recursively delegate.` });
+      instructions: `The ${hostName()} host agent chooses workers/models using a quality-first policy and independently accepts results. New tasks should include task_contract with verifiable criteria. Discover, prepare_dispatch, verify user authorization for the actual endpoint and scope, then dispatch_task. For a serial goal loop, create_goal freezes participants/scope/limits; advance_goal dispatches prepared turns. For host participation and parallel workers, create_parallel_goal requires a clean Git baseline; plan_goal_tasks defines dependencies, claim_goal_task allocates an isolated workspace, and start_goal_task starts host work or prepared worker execution in that exact workspace. submit_goal_task captures artifacts, review_goal_task verifies them, and integrate_goal_task serializes integration. Host edits require a separate worker review. delegation_level freezes low/medium/high/max (default medium), independent of model effort and worker count. high/max require a plan-mode worker design, submit_goal_design from its accepted structured result and review_goal_design before executing exact approved tasks. max confines host tasks to read-only review and orchestration; never silently take over or lower the level. Both modes use goal_status, scoped messages, pause/cancel/reconcile and record_goal_review against the final integrated source snapshot. Status/reconcile never start inference. After independent child-task checks use record_review; ready_for_review is not acceptance. User-confirmed amend_goal can change assignments or add cumulative budget while preserving history; never silently lower delegation. Use validate_design_result before accepting worker designs, and task_recovery for structured failures. Subscription reset requires fresh account checks, explicit per-use user confirmation and post-reset verification through official host tools. Preparation references, goal records and client identity are not approval. Workers must not recursively delegate.` });
   }
   if (message.method === 'ping') return reply({});
   if (message.method === 'tools/list') return reply({ tools });

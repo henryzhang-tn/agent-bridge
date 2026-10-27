@@ -10,9 +10,9 @@ function fixture(t) {
   const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-workspaces-')));
   t.after(() => fs.rmSync(project, { recursive: true, force: true }));
   git(project, ['init', '--quiet']); git(project, ['config', 'user.name', 'Fixture']); git(project, ['config', 'user.email', 'fixture@example.invalid']);
-  fs.mkdirSync(path.join(project, 'src')); fs.writeFileSync(path.join(project, 'src/a.txt'), 'one\n'); fs.writeFileSync(path.join(project, 'src/b.txt'), 'two\n'); fs.writeFileSync(path.join(project, '.gitignore'), '.ai/\nignored/\n');
+  fs.mkdirSync(path.join(project, 'src')); fs.writeFileSync(path.join(project, 'src/a.txt'), 'one\n'); fs.writeFileSync(path.join(project, 'src/b.txt'), 'two\n'); fs.writeFileSync(path.join(project, '.gitignore'), '.agent-bridge/\nignored/\n');
   git(project, ['add', '.']); git(project, ['commit', '--quiet', '-m', 'initial']);
-  const info = inspectProject(project), goal = path.join(project, '.ai/goals/test');
+  const info = inspectProject(project), goal = path.join(project, '.agent-bridge/goals/test');
   const workspace = (id, input_artifacts = []) => createWorkspace({ project, goal, workspace_id: id, base_revision: info.base_revision, input_artifacts });
   const artifact = (w, id, allowed_edits = ['src'], read_scope = ['src']) => collectArtifact({ workspace: w, allowed_edits, read_scope, output_dir: path.join(goal, 'artifacts', id) });
   const integrate = (a, id) => integrateArtifact({ project, goal, operation_id: id, artifact: a });
@@ -54,7 +54,10 @@ test('stale overlapping artifacts are rejected but disjoint results integrate', 
 test('snapshot binds contents, ignores metadata, and rejects symlink and special sources', t => {
   const f = fixture(t), w = f.workspace('one'); const before = snapshotWorkspace(w, ['src']);
   fs.writeFileSync(path.join(w.path, 'src/a.txt'), 'ONE\n'); assert.notEqual(snapshotWorkspace(w, ['src']), before);
-  fs.mkdirSync(path.join(w.path, '.ai')); fs.writeFileSync(path.join(w.path, '.ai/log'), 'ignored'); const snap = snapshotWorkspace(w, ['.']); fs.writeFileSync(path.join(w.path, '.ai/log'), 'changed'); assert.equal(snapshotWorkspace(w, ['.']), snap);
+  fs.mkdirSync(path.join(w.path, '.agent-bridge')); fs.writeFileSync(path.join(w.path, '.agent-bridge/log'), 'ignored'); const snap = snapshotWorkspace(w, ['.']); fs.writeFileSync(path.join(w.path, '.agent-bridge/log'), 'changed'); assert.equal(snapshotWorkspace(w, ['.']), snap);
+  fs.mkdirSync(path.join(w.path, '.ai')); fs.writeFileSync(path.join(w.path, '.ai/other-app.json'), '{"revision":1}');
+  const withOtherApp = snapshotWorkspace(w, ['.']); assert.notEqual(withOtherApp, snap);
+  fs.writeFileSync(path.join(w.path, '.ai/other-app.json'), '{"revision":2}'); assert.notEqual(snapshotWorkspace(w, ['.']), withOtherApp);
   fs.symlinkSync('/tmp', path.join(w.path, 'src/escape')); assert.throws(() => snapshotWorkspace(w, ['src']), /symlink/);
 });
 test('collect rejects scope violations, ignored output, changed baselines and escaping output paths', t => {
@@ -73,7 +76,7 @@ test('dirty projects reject parallel start, existing ignored files are not copie
 });
 test('artifact tampering, wrong operation reuse, and shared repository lock fail closed', t => {
   const f = fixture(t), w = f.workspace('one'); fs.writeFileSync(path.join(w.path, 'src/a.txt'), 'change\n'); const a = f.artifact(w, 'one');
-  const lock = path.join(f.project, '.ai/integration.lock'); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token: 'other' }));
+  const lock = path.join(f.project, '.agent-bridge/integration.lock'); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token: 'other' }));
   assert.throws(() => f.integrate(a, 'one'), /already running/); fs.unlinkSync(lock); f.integrate(a, 'one');
   assert.throws(() => f.integrate({ ...a, base_revision: '0'.repeat(40) }, 'one'), /HEAD changed/);
   fs.appendFileSync(a.patch_path, '\nmalformed'); assert.throws(() => f.integrate(a, 'two'), /fingerprint changed/);
@@ -82,10 +85,10 @@ test('crash after apply is reconciled from exact postimages without duplicate ch
   const f = fixture(t), w = f.workspace('one'); fs.writeFileSync(path.join(w.path, 'src/a.txt'), 'change\n'); const a = f.artifact(w, 'one');
   const result = f.integrate(a, 'one'); const op = path.join(f.goal, 'integrations/one.json'); const pending = { ...result, status: 'applying' };
   delete pending.result_fingerprint; delete pending.integrated_at;
-  fs.writeFileSync(op, JSON.stringify(pending)); fs.writeFileSync(path.join(f.project, '.ai/integration-pending.json'), JSON.stringify(pending));
-  const recovered = f.integrate(a, 'one'); assert.equal(recovered.status, 'integrated'); assert.equal(fs.existsSync(path.join(f.project, '.ai/integration-pending.json')), false);
-  fs.writeFileSync(path.join(f.project, '.ai/integration-pending.json'), JSON.stringify(pending));
-  assert.equal(f.integrate(a, 'one').reused, true); assert.equal(fs.existsSync(path.join(f.project, '.ai/integration-pending.json')), false);
+  fs.writeFileSync(op, JSON.stringify(pending)); fs.writeFileSync(path.join(f.project, '.agent-bridge/integration-pending.json'), JSON.stringify(pending));
+  const recovered = f.integrate(a, 'one'); assert.equal(recovered.status, 'integrated'); assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge/integration-pending.json')), false);
+  fs.writeFileSync(path.join(f.project, '.agent-bridge/integration-pending.json'), JSON.stringify(pending));
+  assert.equal(f.integrate(a, 'one').reused, true); assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge/integration-pending.json')), false);
 });
 test('empty research artifact is valid and review workspace sees proposed changes without target mutation', t => {
   const f = fixture(t), w = f.workspace('one'); const empty = f.artifact(w, 'empty', []); assert.deepEqual(empty.changed_files, []); f.integrate(empty, 'empty');
@@ -106,12 +109,12 @@ test('shared-lock retry checks the original full source version before creating 
   const f = fixture(t), w = f.workspace('one'); fs.writeFileSync(path.join(w.path, 'src/b.txt'), 'proposal\n'); const a = f.artifact(w, 'one');
   const expected_fingerprint = snapshotWorkspace(f.project, ['.']);
   const args = { project: f.project, goal: f.goal, operation_id: 'one', artifact: a, expected_fingerprint };
-  const lock = path.join(f.project, '.ai/integration.lock'); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token: 'other' }));
+  const lock = path.join(f.project, '.agent-bridge/integration.lock'); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token: 'other' }));
   assert.throws(() => integrateArtifact(args), /already running/); fs.unlinkSync(lock);
   fs.writeFileSync(path.join(f.project, 'src/a.txt'), 'foreign\n');
   assert.throws(() => integrateArtifact(args), /fingerprint changed/);
   assert.equal(fs.readFileSync(path.join(f.project, 'src/b.txt'), 'utf8'), 'two\n');
-  assert.equal(fs.existsSync(path.join(f.project, '.ai/integration-pending.json')), false);
+  assert.equal(fs.existsSync(path.join(f.project, '.agent-bridge/integration-pending.json')), false);
 });
 test('completed or pending integration replay cannot adopt changes outside its artifact', t => {
   const f = fixture(t), w = f.workspace('one'); fs.writeFileSync(path.join(w.path, 'src/b.txt'), 'proposal\n'); const a = f.artifact(w, 'one');
@@ -119,6 +122,6 @@ test('completed or pending integration replay cannot adopt changes outside its a
   const result = integrateArtifact(args); fs.writeFileSync(path.join(f.project, 'src/a.txt'), 'foreign\n');
   assert.throws(() => integrateArtifact(args), /source changed after/);
   const pending = { ...result, status: 'applying' };
-  fs.writeFileSync(path.join(f.goal, 'integrations/one.json'), JSON.stringify(pending)); fs.writeFileSync(path.join(f.project, '.ai/integration-pending.json'), JSON.stringify(pending));
+  fs.writeFileSync(path.join(f.goal, 'integrations/one.json'), JSON.stringify(pending)); fs.writeFileSync(path.join(f.project, '.agent-bridge/integration-pending.json'), JSON.stringify(pending));
   assert.throws(() => integrateArtifact(args), /external source changes/);
 });

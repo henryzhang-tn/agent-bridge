@@ -42,7 +42,12 @@ export function validateValue(value, schema, label) {
     if (typeof value !== 'string' || !value.trim() || value.length < (schema.minLength || 0) || value.length > (schema.maxLength ?? Infinity)) invalid();
   } else if (schema.type === 'integer') {
     if (!Number.isInteger(value) || value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity)) invalid();
+  } else if (schema.type === 'number') {
+    if (!Number.isFinite(value) || value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity)) invalid();
+  } else if (schema.type === 'boolean') {
+    if (typeof value !== 'boolean') invalid();
   }
+  if (Object.hasOwn(schema, 'const') && value !== schema.const) invalid();
   if (schema.enum && !schema.enum.includes(value)) throw new Error('Unsupported ' + label);
   if (schema.pattern && !new RegExp(schema.pattern).test(value)) invalid();
 }
@@ -55,7 +60,7 @@ export function taskContract(value, { mode, readScope }) {
     if (path.isAbsolute(p)) throw new Error('allowed_edits must use relative project paths');
     const normalized = path.posix.normalize(p);
     if (normalized === '..' || normalized.startsWith('../')) throw new Error('allowed_edits escapes the project');
-    if (normalized === '.ai' || normalized.startsWith('.ai/')) throw new Error('Worker must not edit .ai task metadata');
+    if (normalized === '.agent-bridge' || normalized.startsWith('.agent-bridge/')) throw new Error('Worker must not edit .agent-bridge task metadata');
     if (!readScope.some(scope => scope === '.' || normalized === scope || normalized.startsWith(scope + '/'))) throw new Error('allowed_edits must stay within read_scope');
     return normalized;
   });

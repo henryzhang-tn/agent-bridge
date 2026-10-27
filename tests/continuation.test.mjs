@@ -113,14 +113,17 @@ test('checkpoint-based continuation is labeled and refuses live predecessors or 
   const f = fixture(t);
   await exec('git', ['init', '-q', f.project]);
   fs.writeFileSync(path.join(f.project, 'preexisting.txt'), 'PRIVATE_BASELINE_CONTENT');
+  fs.mkdirSync(path.join(f.project, '.ai'));
+  fs.writeFileSync(path.join(f.project, '.ai/other-app.json'), '{"owner":"other-app"}\n');
   const first = await f.submit('Fix a local fixture', {}, 'cont-first', ['--wait', '3']);
   assert.equal(first.status, 'ready_for_review');
   const checkpoint = JSON.parse(fs.readFileSync(path.join(first.job, 'checkpoint.json'), 'utf8'));
   assert.equal(checkpoint.sessionId, 'sess_fixture');
   assert.ok(checkpoint.artifacts.summary);
   assert.ok(checkpoint.artifacts.baselineChanges.some(x => x.path === 'preexisting.txt'));
+  assert.ok(checkpoint.artifacts.baselineChanges.some(x => x.path === '.ai/other-app.json'));
   assert.ok(checkpoint.artifacts.observedChanges.some(x => x.path === 'produced.txt'));
-  assert.ok(!checkpoint.artifacts.observedChanges.some(x => x.path.startsWith('.ai/')));
+  assert.ok(!checkpoint.artifacts.observedChanges.some(x => x.path.startsWith('.agent-bridge/')));
   assert.ok(!JSON.stringify(checkpoint).includes('PRIVATE_BASELINE_CONTENT'));
   const contCard = f.card('Finish the remaining fixture work.');
   const fresh = await f.prepare(contCard);

@@ -150,12 +150,12 @@ test('malformed task contracts are refused before preparation and worker startup
     { ...qualityContract(), acceptance_criteria: [] }, { ...qualityContract(), unknown: true }]) {
     const r = await f.dispatch({ task_contract }); assert.equal(r.isError, true);
   }
-  assert.equal(fs.existsSync(path.join(f.root, '.ai')), false);
+  assert.equal(fs.existsSync(path.join(f.root, '.agent-bridge')), false);
   assert.equal(f.requestLog().length, 0);
 });
 function fixture(t, { logsInMetadata = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-bridge-mcp-'));
-  const logRelative = logsInMetadata ? '.ai/rpc.jsonl' : 'rpc.jsonl';
+  const logRelative = logsInMetadata ? '.agent-bridge/rpc.jsonl' : 'rpc.jsonl';
   const entry = path.join(root, 'fake-app-server.mjs');
   const config = path.join(root, 'providers.json');
   fs.writeFileSync(config, JSON.stringify({ config: { providerConfigRules: { providerRules: [{ providerId: 'fixture', config: { api: { baseUrl: 'http://127.0.0.1:9000' } } }] } } }));
@@ -177,7 +177,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   const edit=card.match(/PARALLEL_EDIT (src\\/[a-z-]+\\.txt)/);
   if(edit){
    fs.writeFileSync(edit[1],'completed '+edit[1]+'\\n');
-   const timer=setInterval(()=>{if(fs.existsSync(new URL('.ai/parallel-release',import.meta.url))){clearInterval(timer);send({method:'state.updated',params:{sessionId:'sess_fake',reason:'prompt_completed'}});}},50);
+   const timer=setInterval(()=>{if(fs.existsSync(new URL('.agent-bridge/parallel-release',import.meta.url))){clearInterval(timer);send({method:'state.updated',params:{sessionId:'sess_fake',reason:'prompt_completed'}});}},50);
   }else if(card.includes('PROGRESS_TEST')){
    let seq=0;
    const event=(type,payload)=>send({method:'session/event',params:{sessionId:'sess_fake',eventId:'ev_'+seq,seq:++seq,type,payload,timestamp:Date.now()}});
@@ -292,7 +292,7 @@ test('parallel MCP loop runs host and two workers, reviews host artifact and acc
   git(['init', '--quiet']); git(['config', 'user.name', 'Fixture']); git(['config', 'user.email', 'fixture@example.invalid']);
   fs.mkdirSync(path.join(project, 'src'));
   for (const name of ['host', 'worker-a', 'worker-b']) fs.writeFileSync(path.join(project, 'src', name + '.txt'), 'before\n');
-  fs.writeFileSync(path.join(project, '.gitignore'), '.ai/\nfake-app-server.mjs\nproviders.json\n');
+  fs.writeFileSync(path.join(project, '.gitignore'), '.agent-bridge/\nfake-app-server.mjs\nproviders.json\n');
   git(['add', 'src', '.gitignore']); git(['commit', '--quiet', '-m', 'initial']);
   const head = git(['rev-parse', 'HEAD']);
   const call = async (name, args) => { const r = await f.call(name, args); assert.equal(r.isError, false, r.content?.[0]?.text); return r.structuredContent; };
@@ -333,7 +333,7 @@ test('parallel MCP loop runs host and two workers, reviews host artifact and acc
   assert.equal(running.capacity.total, 3); assert.equal(running.capacity.workers, 2);
   assert.ok(running.attempts.every(a => a.status === 'running'));
   fs.writeFileSync(path.join(claims.host.workspace.path, 'src/host.txt'), 'completed src/host.txt\n');
-  fs.writeFileSync(path.join(project, '.ai/parallel-release'), 'release');
+  fs.writeFileSync(path.join(project, '.agent-bridge/parallel-release'), 'release');
   const submitted = {};
   for (let i = 0; i < jobs.length; i++) {
     const id = ['worker-a', 'worker-b'][i], job = jobs[i];
@@ -384,7 +384,7 @@ test('MCP initialization, discovery and model catalog do not invoke inference', 
   assert.equal(log.filter(x => x.method === 'session/send').length, 0);
   assert.equal(log.filter(x => x.method === 'session/setModel').length, 0);
   assert.equal(log.filter(x => x.method === 'session/close').length, 1);
-  assert.equal(fs.existsSync(path.join(f.root, '.ai')), false);
+  assert.equal(fs.existsSync(path.join(f.root, '.agent-bridge')), false);
 });
 
 test('MCP requires agent selection before dispatch, including reason and bounded arguments', async t => {
@@ -401,7 +401,7 @@ test('MCP requires agent selection before dispatch, including reason and bounded
   assert.equal((await f.dispatch({ task: 'a'.repeat(24001) })).isError, true);
   assert.equal((await f.dispatch({ project: './relative' })).isError, true);
   assert.equal((await f.call('dispatch_task', { ...f.args, request_id: '../bad', prepared_ref: '0'.repeat(32), endpoint: 'http://127.0.0.1:9000' })).isError, true);
-  assert.equal(fs.existsSync(path.join(f.root, '.ai')), false);
+  assert.equal(fs.existsSync(path.join(f.root, '.agent-bridge')), false);
   assert.equal(f.requestLog().length, 0);
 });
 
@@ -511,10 +511,10 @@ test('preflight sends no inference and rejects changed destination, task, scope 
   assert.match((await f.call('dispatch_task', request)).content[0].text, /destination changed/);
   config.config.providerConfigRules.providerRules[0].config.api.baseUrl = request.endpoint;
   fs.writeFileSync(f.config, JSON.stringify(config));
-  const file = path.join(f.root, '.ai/preparations', request.prepared_ref + '.json');
+  const file = path.join(f.root, '.agent-bridge/preparations', request.prepared_ref + '.json');
   const record = JSON.parse(fs.readFileSync(file)); record.expiresAt = 0; fs.writeFileSync(file, JSON.stringify(record));
   assert.match((await f.call('dispatch_task', request)).content[0].text, /expired/);
-  assert.equal(fs.existsSync(path.join(f.root, '.ai/tasks')), false);
+  assert.equal(fs.existsSync(path.join(f.root, '.agent-bridge/tasks')), false);
   assert.equal(f.requestLog().length, 0);
 });
 
@@ -642,7 +642,7 @@ test('MCP goal recovers from an expired preparation without replaying a rejected
   const { goal } = await call('create_goal', { project: f.root, goal_id: 'expired-preflight', objective: 'Recover a rejected execution.',
     context: 'Synthetic recovery fixture.', read_scope: selected.read_scope, allowed_edits: [], acceptance_criteria: task_contract.acceptance_criteria,
     participants: [participant], limits: { max_steps: 3, max_reworks: 1, max_no_progress: 3 } });
-  const recordPath = path.join(f.root, '.ai/preparations', p.preparedRef + '.json');
+  const recordPath = path.join(f.root, '.agent-bridge/preparations', p.preparedRef + '.json');
   const record = JSON.parse(fs.readFileSync(recordPath)); record.expiresAt = Date.now() - 1;
   fs.writeFileSync(recordPath, JSON.stringify(record));
   const request = { goal, action: 'dispatch', operation_id: 'expired', participant_id: participant.id,

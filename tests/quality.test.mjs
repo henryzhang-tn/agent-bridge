@@ -20,7 +20,8 @@ test('contracts reject empty criteria, duplicate IDs, unknown fields and edits o
     { ...contract(), preserve: [42] },
   ]) assert.throws(() => taskContract(value, options));
   assert.throws(() => taskContract(contract(), { ...options, mode: 'plan' }), /must be empty/);
-  assert.throws(() => taskContract({ ...contract(), allowed_edits: ['.ai/task.json'] }, { mode: 'edit', readScope: ['.'] }), /metadata/);
+  assert.throws(() => taskContract({ ...contract(), allowed_edits: ['.agent-bridge/task.json'] }, { mode: 'edit', readScope: ['.'] }), /metadata/);
+  assert.deepEqual(taskContract({ ...contract(), allowed_edits: ['.ai/other-app.json'] }, { mode: 'edit', readScope: ['.'] }).allowed_edits, ['.ai/other-app.json']);
   assert.equal(taskContract(undefined, options), null);
 });
 
