@@ -204,7 +204,7 @@ function selection(o) {
   const selectionReason = o['selection-reason'] || null;
   if (selectionReason && selectionReason.length > 500) throw new Error('Keep the selection reason within 500 characters');
   const transport = worker === 'zcode' ? process.env.ZCODE_WORKER_TRANSPORT || 'app-server' : worker;
-  if (!['app-server', 'prompt', 'claude', 'codex', 'hermes'].includes(transport)) throw new Error('Unsupported worker transport');
+  if (!['app-server', 'prompt', 'claude', 'codex', 'hermes', 'deepseek'].includes(transport)) throw new Error('Unsupported worker transport');
   let readScope;
   try { readScope = JSON.parse(o['read-scope'] || '["."]'); } catch { throw new Error('--read-scope must be a JSON array of relative project paths'); }
   if (!Array.isArray(readScope) || readScope.length > 50) throw new Error('Invalid read scope');
@@ -222,7 +222,7 @@ const selectionFingerprint = s => hash(JSON.stringify({ task: s.task, worker: s.
   ...(s.taskContract ? { taskContract: s.taskContract } : {}) }));
 // Which workers can reopen their previous runtime session natively. Others get
 // checkpoint-based continuation (a fresh session seeded with recorded state).
-const NATIVE_RESUME = { zcode: true, codex: true, claude: true, hermes: false };
+const NATIVE_RESUME = { zcode: true, codex: true, claude: true, hermes: false, deepseek: true };
 function projectArtifacts(s) {
   const allowed = file => !file.startsWith('.agent-bridge/') && (s.readScope || ['.']).some(p => p === '.' || file === p || file.startsWith(p + '/'));
   try {
@@ -246,7 +246,7 @@ function writeCheckpoint(dir, s) {
   const progress = readProgress(dir);
   const checkpoint = { schema: 1, jobId: s.id, worker: s.worker,
     sessionId: s.sessionId || progress?.sessionId || null,
-    resumeSupport: NATIVE_RESUME[s.worker] && ['app-server', 'codex', 'claude'].includes(s.transport) ? 'native' : 'checkpoint',
+    resumeSupport: NATIVE_RESUME[s.worker] && ['app-server', 'codex', 'claude', 'deepseek'].includes(s.transport) ? 'native' : 'checkpoint',
     phase: progress?.phase || s.status, lastActivityAt: progress?.lastActivityAt || null,
     achievements: { toolsTotal: progress?.tools?.total ?? null, toolsCompleted: progress?.tools?.completed ?? null,
       toolsFailed: progress?.tools?.failed ?? null, toolsActive: progress?.tools?.active ?? null,
@@ -419,9 +419,10 @@ async function continueJob(o) {
   try { checkpoint = readJSON(path.join(origDir, 'checkpoint.json')); } catch {}
   if (!checkpoint || checkpoint.schema !== 1 || checkpoint.jobId !== orig.id) throw new Error('No usable checkpoint found in ' + origDir + '; start a new dispatch instead.');
   // Native resume only where the dispatched transport can actually reopen the session.
-  const native = NATIVE_RESUME[worker] && checkpoint.sessionId && ['app-server', 'codex', 'claude'].includes(transport);
+  const native = NATIVE_RESUME[worker] && checkpoint.sessionId && ['app-server', 'codex', 'claude', 'deepseek'].includes(transport);
   const resume = { mode: native ? 'native' : 'checkpoint', sessionId: native ? checkpoint.sessionId : null,
-    previousJob: origDir, runtimeProfile: worker === 'claude' ? orig.resume?.runtimeProfile || path.join(origDir, 'claude-runtime') : null,
+    previousJob: origDir, runtimeProfile: ['claude', 'deepseek'].includes(worker)
+      ? orig.resume?.runtimeProfile || path.join(origDir, worker + '-runtime') : null,
     checkpoint: { phase: checkpoint.phase, lastActivityAt: checkpoint.lastActivityAt,
       achievements: checkpoint.achievements ?? null, artifacts: checkpoint.artifacts ?? null },
     reviewFeedback: previousReview?.checks.filter(c => c.status !== 'passed') || [] };
@@ -584,7 +585,7 @@ async function run(dir) {
     const argv = [s.entry, '--cwd', s.project, '--mode', s.mode, '--json', '--no-color', '--surface', 'terminal',
       '--disallowed-tools', 'Agent,Task,TaskCreate,TaskUpdate,TaskList,TaskGet', '--prompt', prompt];
     if (process.env.ZCODE_WORKER_DEBUG === '1') argv.push('--verbose');
-    const adapter = { 'app-server': 'zcode-protocol.mjs', claude: 'claude-adapter.mjs', codex: 'codex-adapter.mjs', hermes: 'hermes-adapter.py' }[s.transport];
+    const adapter = { 'app-server': 'zcode-protocol.mjs', claude: 'claude-adapter.mjs', codex: 'codex-adapter.mjs', hermes: 'hermes-adapter.py', deepseek: 'deepseek-adapter.mjs' }[s.transport];
     const resumeArgs = s.resume?.mode === 'native' && s.resume.sessionId && ['app-server', 'codex'].includes(s.transport)
       ? ['--resume', s.resume.sessionId] : [];
     const command = adapter ? [path.join(path.dirname(SELF), adapter), dir, ...resumeArgs] : argv;
@@ -661,7 +662,7 @@ async function main() {
   const o = args(process.argv.slice(2));
   if (o.command === 'help') return output({ commands: {
     workers: '(list installed worker runtimes)',
-    models: '--worker zcode|claude|codex|hermes --project DIR (model catalog; no inference prompt)',
+    models: '--worker ' + WORKERS.join('|') + ' --project DIR (model catalog; no inference prompt)',
     prepare: '--worker WORKER --project DIR --task-file FILE --provider ID --model MODEL --effort LEVEL [--task-contract-file JSON_FILE] [--read-scope JSON] [--mode plan|edit] (local destination preview; no inference; 30-minute binding for submission only)',
     submit: 'Same selection as prepare, plus --prepared-ref REF --endpoint URL [--request-id ID] [--selection-reason TEXT] [--timeout SECONDS] [--wait 1..55]. Host authorization is required. Omit --timeout for no total-time deadline; a supplied positive budget is enforced and may exceed one hour.',
     continue: 'After an ended job: --job OLD_DIR plus a fresh preparation (--prepared-ref/--endpoint), fresh --request-id, unchanged selection and a continuation --task-file. Refuses while the old supervisor/worker lives; uses native resume where supported and clearly labels checkpoint-based continuation.',
@@ -678,7 +679,7 @@ async function main() {
     if (!fs.statSync(project).isDirectory()) throw new Error('Project is not a directory');
     const worker = o.worker || 'zcode';
     if (!WORKERS.includes(worker)) throw new Error('Unknown worker: ' + worker);
-    const adapter = { zcode: 'zcode-protocol.mjs', claude: 'claude-adapter.mjs', codex: 'codex-adapter.mjs', hermes: 'hermes-adapter.py' }[worker];
+    const adapter = { zcode: 'zcode-protocol.mjs', claude: 'claude-adapter.mjs', codex: 'codex-adapter.mjs', hermes: 'hermes-adapter.py', deepseek: 'deepseek-adapter.mjs' }[worker];
     const { stdout } = await promisify(execFile)(worker === 'hermes' ? entryFor(worker) : process.execPath, [path.join(path.dirname(SELF), adapter), '--models', project], { timeout: 45000, maxBuffer: 1024 * 1024 });
     return output(catalogGuidance(JSON.parse(stdout)));
   }

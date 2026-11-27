@@ -11,7 +11,7 @@ assert(configPath && project && reportPath);
 const config = JSON.parse(fs.readFileSync(configPath, 'utf8')).mcpServers.agent_bridge;
 const root = path.dirname(configPath);
 const pluginRoot = fs.existsSync(path.join(root, 'scripts')) ? root : path.dirname(root);
-const expand = value => value.replaceAll('${CLAUDE_PLUGIN_ROOT}', pluginRoot);
+const expand = value => value.replaceAll('${CLAUDE_PLUGIN_ROOT}', pluginRoot).replaceAll('${PLUGIN_ROOT}', pluginRoot);
 const expanded = expand(config.command);
 const command = expanded.startsWith('.') ? path.resolve(pluginRoot, expanded) : expanded;
 const child = spawn(command, (config.args || []).map(expand), { cwd: path.resolve(pluginRoot, config.cwd || '.'), env: { ...process.env, ...config.env }, stdio: ['pipe', 'pipe', 'pipe'] });

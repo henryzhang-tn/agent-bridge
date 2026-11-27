@@ -14,7 +14,7 @@ const json = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const exec = promisify(execFile);
 
 async function connect(t, config, host) {
-  const expand = value => value.replaceAll('${CLAUDE_PLUGIN_ROOT}', plugin);
+  const expand = value => value.replaceAll('${CLAUDE_PLUGIN_ROOT}', plugin).replaceAll('${PLUGIN_ROOT}', plugin);
   const command = expand(config.command);
   const child = spawn(command.startsWith('.') ? path.resolve(plugin, command) : command,
     (config.args || []).map(expand), { cwd: os.tmpdir(), env: { ...process.env, ...config.env, AGENT_BRIDGE_NODE_PATH: process.execPath }, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -46,16 +46,18 @@ async function connect(t, config, host) {
   assert.ok(tools.some(x => x.name === 'prepare_dispatch'));
 }
 
-test('Codex, Claude and Z Code package entry points start the shared server from another directory', async t => {
+test('Codex, Claude, Z Code and Antigravity package entry points start the shared server from another directory', async t => {
   for (const host of ['codex', 'claude', 'zcode']) {
     const manifest = json(path.join(plugin, `.${host}-plugin/plugin.json`));
     const declared = typeof manifest.mcpServers === 'string' ? json(path.join(plugin, manifest.mcpServers)).mcpServers : manifest.mcpServers;
     await t.test(host, child => connect(child, declared.agent_bridge, host));
   }
+  const agyConfig = json(path.join(plugin, 'mcp_config.json')).mcpServers.agent_bridge;
+  await t.test('antigravity', child => connect(child, agyConfig, 'antigravity'));
 });
 
-test('Hermes and generic host configuration is usable and does not mutate host settings', async t => {
-  for (const host of ['hermes', 'generic']) {
+test('Hermes, Antigravity and generic host configuration is usable and does not mutate host settings', async t => {
+  for (const host of ['hermes', 'antigravity', 'generic']) {
     const { stdout } = await exec(process.execPath, [path.join(root, 'scripts/host-config.mjs'), host]);
     const generated = JSON.parse(stdout);
     const config = (generated.mcp_servers || generated.mcpServers).agent_bridge;

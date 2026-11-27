@@ -22,7 +22,7 @@
 | `../../scripts/build-packages.mjs` | 从根 `plugin.json` 生成各宿主清单与 MCP 配置 |
 | `../../scripts/host-config.mjs` | 打印手动接入配置，不修改宿主设置 |
 
-`AGENT_BRIDGE_HOST` 支持 `codex / claude / zcode / hermes / generic`，未配置时为 `generic`；客户端名称不作为授权证据。可用 `AGENT_BRIDGE_NODE_PATH` 指定 Node 路径。worker 路径可用 `ZCODE_WORKER_ENTRY`、`CLAUDE_WORKER_ENTRY`、`CODEX_WORKER_ENTRY`（及 `CODEX_HOME`）、`HERMES_WORKER_PYTHON` 配置。
+`AGENT_BRIDGE_HOST` 支持 `codex / claude / zcode / hermes / antigravity / generic`，未配置时为 `generic`；客户端名称不作为授权证据。可用 `AGENT_BRIDGE_NODE_PATH` 指定 Node 路径。worker 路径可用 `ZCODE_WORKER_ENTRY`、`CLAUDE_WORKER_ENTRY`、`CODEX_WORKER_ENTRY`（及 `CODEX_HOME`）、`HERMES_WORKER_PYTHON`、`DEEPSEEK_WORKER_ENTRY` 配置。
 
 ## 运行数据目录
 
@@ -38,12 +38,37 @@
 | `claude` | Claude Code 无头 CLI | 原生订阅登录，或显式 API 配置 | 对应原生/隔离 profile 中的 `--resume` 会话 |
 | `codex` | Codex CLI app-server | 生效配置的默认 provider 与登录类型 | 线程 `thread/resume` |
 | `hermes` | Hermes AIAgent 隔离 profile | 既有 zai 配置 | 无（检查点续接） |
+| `deepseek` | 官方 DeepSeek Harness headless CLI | 原生 profile 的账号或 API 路由 | 独立运行目录中的 `--session-id` 会话 |
 
 Codex 通过本地 app-server 的 `config/read` 与 `account/read` 解析项目生效配置，只派发当前默认 provider。支持自定义 `model_providers.<id>.base_url`、内置 ChatGPT 登录与 API Key 路由；无法确定目的地时预检明确失败。只读取登录类型，不读取或保存认证凭据。启动时核对 `thread/start` / `thread/resume` 返回的 provider/model 与派发一致；沙箱按模式取 `read-only` / `workspace-write`，审批策略为 `on-request`，审批请求返回适配器并拒绝、作为阻塞上报，绝不自动批准。worker 禁用子 agent、Hooks、插件、MCP 和 Apps。
 
 Claude 默认 `CLAUDE_WORKER_AUTH_MODE=auto`：没有显式 API 配置时使用既有原生 profile 的订阅登录，通过 `claude auth status --json` 验证登录类型；已有 API 配置仍优先。可显式设为 `native` 或 `api`，但不得为了绕过失败静默修改模式。原生模式不复制 OAuth 凭据，也不启用 API 模式的 `--bare`；认证来源与模型权限验证分别记录。模型目录中的原生别名和登录成功均不等于一次真实推理已通过。
 
 Z Code 使用本机 app-server 及已有配置。当运行时要求宿主提供桌面账号代理时，Bridge 返回 `native_account_bridge_required`，保留真实失败阶段；不会把空目录归因为订阅到期，不提取桌面凭据，也不会静默改用 API Key。当前实现提供这类阻塞诊断，未宣称所有 Z Code 版本的原生订阅已经接通。
+
+Z Code 3.16.2 的 Coding Plan API Key 路径已通过真实最小任务验证，可独立于桌面账户代理运行。BigModel 的 `bigmodel-api` 模板使用 `https://open.bigmodel.cn/api/anthropic`，Z.ai 的 `zai-api` 模板使用 `https://api.z.ai/api/anthropic`。在原生个人 provider 配置中使用对应模板、`config.group: "standard-personal"` 与 `config.access.type: "zhipu-coding-plan-api-key"`；Key 只保存在本地原生配置中。个人配置不要写 `config.builtinModelIds`，内置模型由模板继承，否则此版本可能无法加载个人配置。选择明确的 Coding Plan provider，避免误选普通余额 API。API 调用成功仅证明所测 Key 和模型可用，不代表所有模型权限或剩余额度已知。
+
+### DeepSeek Harness
+
+发现顺序为 `DEEPSEEK_WORKER_ENTRY`、PATH 中的 `dsh`、`~/.local/bin/dsh`、macOS 官方 App 内置 CLI；不会自动下载运行时。默认读取 `~/.dsh/profiles/desktop`，可用 `DEEPSEEK_WORKER_HOME` 和 `DEEPSEEK_WORKER_PROFILE` 指定既有 home/profile。本地探针使用所安装 Harness 自带的 YAML 和模型能力解析器，只读取静态路由和模型元数据，不执行 profile 中的 `!!js`，不读取凭据内容或调用模型。
+
+支持 `deepseek-account` 和 `deepseek-official`，保持原配置的认证来源。原生账号由 Harness 的凭据服务按原文件路径使用；Bridge 不复制 token。任务在 `.agent-bridge/tasks/<任务>/deepseek-runtime` 下启动独立 headless profile；续接继续使用首次任务的目录。动态或无法安全还原的自定义配置会明确失败。
+
+`plan` 只提供文本读取与搜索，`edit` 增加文件写入和编辑；命令与测试由宿主执行。禁用子 Agent、消息工具、工作流、外部搜索、插件管理、Skill、遥测及自动标题推理。原生文件沙箱按模式使用 `read-only` / `workspace-write`，审批没有自动批准处理器；审批请求记录为宿主待处理。推理参数在原生 `request/header` 中核对，服务端实际执行的推理强度仍保持未知。
+
+如果使用受支持的 CLI 安装但原生 profile 无法解析，可显式设置 `DEEPSEEK_WORKER_CONFIG` 为绝对 JSON 文件路径，仅包含路由元数据和凭据引用。例如：
+
+```json
+{
+  "provider": "deepseek-official",
+  "baseURL": "https://api.deepseek.com/anthropic",
+  "model": "deepseek-flash",
+  "models": [{ "id": "deepseek-flash", "reasoningLevels": ["off", "low", "high", "max"] }],
+  "apiKeyEnv": "DEEPSEEK_API_KEY"
+}
+```
+
+JSON 中的模型与能力必须来自已核实的运行时配置，不表示账号权限；不要内联 Key/token。账号路由额外保留 `credentialPath`、`platformOrigin` 和 `inferenceOrigin`，不得为了运行成功切换计费来源。集成测试使用本机真实 Harness 和本地模拟 API，覆盖权限、模型/推理参数及原生续接；线上账号推理需按具体目的地与任务范围授权。
 
 ## 调用约定
 
@@ -59,7 +84,7 @@ Z Code 使用本机 app-server 及已有配置。当运行时要求宿主提供�
 
 同一 `request_id` 参数不变时返回原 job，包括失败或取消的任务。已有 job 的复用不启动 worker；参数冲突会拒绝。新工作使用新 ID。去重保证依赖 `.agent-bridge/tasks/` 记录仍然存在。
 
-`plan` 只开放读取/搜索；`edit` 开放文件修改，Z Code/Hermes/Codex 还可执行范围内命令（Codex 受其运行时沙箱约束）。Claude 的命令和测试由宿主执行。结果必须独立验收，失败不自动重试或换模型。
+`plan` 只开放读取/搜索；`edit` 开放文件修改，Z Code/Hermes/Codex 还可执行范围内命令（Codex 受其运行时沙箱约束）。Claude 和 DeepSeek Harness 的命令和测试由宿主执行。结果必须独立验收，失败不自动重试或换模型。
 
 ## 调度质量与验收
 
@@ -136,7 +161,7 @@ Goal Loop 分别限制设计返修、实现返修、启动重试、格式修复�
 
 ## 任务进度
 
-每个 worker 的适配器都把紧凑进度写入任务目录的 `progress.json`：Z Code 订阅 `session/event`，Codex 使用 app-server 通知，Claude 使用 CLI 的 stream-json 事件，Hermes 使用运行时流式和工具回调。旧运行时缺少这些接口时如实标记 `monitoring: unsupported`。适配器每 30 秒上报一次，真实活动另行记录；流式更新每秒最多合并写入一次，工具状态和阶段变化立即保存。`task_status` 和 `task_result` 读取本地文件，不触发模型调用。
+每个 worker 的适配器都把紧凑进度写入任务目录的 `progress.json`：Z Code 订阅 `session/event`，Codex 使用 app-server 通知，Claude 使用 CLI 的 stream-json 事件，Hermes 使用运行时流式和工具回调，DeepSeek Harness 使用 headless 事件和只读的原生事件观察器。旧运行时缺少这些接口时如实标记 `monitoring: unsupported`。适配器每 30 秒上报一次，真实活动另行记录；流式更新每秒最多合并写入一次，工具状态和阶段变化立即保存。`task_status` 和 `task_result` 读取本地文件，不触发模型调用。
 
 | `progress` 字段 | 含义 |
 | --- | --- |
@@ -157,7 +182,7 @@ Goal Loop 分别限制设计返修、实现返修、启动重试、格式修复�
 
 监督进程每 60 秒及结束时写入原子 `checkpoint.json`：运行时会话 ID、续接支持类型、阶段/成果元数据（工具计数、是否观察到推理/回答）、结果文件标记，以及 Git 项目授权范围内的基线/当前文件变更路径、状态和修改时间（最多 256 项）。不含推理文本、源码内容、凭据或工具参数。非 Git 项目只记录运行时和结果引用。检查点写入不计为任务活动；最终检查点保存后才发布结束状态。
 
-`continue_task`（CLI `continue`）是显式的宿主控制续接路径：要求全新预检（`prepared_ref`/`endpoint`）、全新 `request_id`、与原任务相同的 worker/provider/model/effort/mode/读取范围和宿主，且原监督进程与 worker 都已退出。Z Code、Codex 和 Claude 使用原生会话/线程续接并标记 `native`；Hermes 及 prompt 传输使用新的运行时会话，明确标记 `checkpoint`（提示包含检查点并指向原任务目录）。续跑要求先核对现有产物，只处理剩余工作。相同续跑 ID 和参数重试返回原任务，不重复执行；不同参数会拒绝。不会自动重放或自动推理；`recover_result` 只读取已保存结果，绝不是续接。
+`continue_task`（CLI `continue`）是显式的宿主控制续接路径：要求全新预检（`prepared_ref`/`endpoint`）、全新 `request_id`、与原任务相同的 worker/provider/model/effort/mode/读取范围和宿主，且原监督进程与 worker 都已退出。Z Code、Codex、Claude 和 DeepSeek Harness 使用原生会话/线程续接并标记 `native`；Hermes 及 prompt 传输使用新的运行时会话，明确标记 `checkpoint`（提示包含检查点并指向原任务目录）。续跑要求先核对现有产物，只处理剩余工作。相同续跑 ID 和参数重试返回原任务，不重复执行；不同参数会拒绝。不会自动重放或自动推理；`recover_result` 只读取已保存结果，绝不是续接。
 
 ## 开发与 CLI
 

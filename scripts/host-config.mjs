@@ -7,7 +7,7 @@ import { HOSTS } from '../plugins/agent-bridge/scripts/destination.mjs';
 
 const [host, directory] = process.argv.slice(2);
 if (!HOSTS.includes(host) || (directory && !path.isAbsolute(directory))) {
-  process.stderr.write('Usage: node scripts/host-config.mjs codex|claude|zcode|hermes|generic [ABSOLUTE_PLUGIN_DIR]\n');
+  process.stderr.write('Usage: node scripts/host-config.mjs codex|claude|zcode|hermes|antigravity|generic [ABSOLUTE_PLUGIN_DIR]\n');
   process.exit(1);
 }
 const root = fs.realpathSync(directory || fileURLToPath(new URL('../plugins/agent-bridge/', import.meta.url)));

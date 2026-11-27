@@ -4,6 +4,7 @@ import { validateDesignResult, designTaskInstructions } from './design-validatio
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { hostName, endpoint } from './destination.mjs';
+import { WORKERS } from './workers.mjs';
 import { validateValue, contractSchema, checksSchema, taskContract, reviewChecks } from './quality.mjs';
 import { goalTools } from './goals.mjs';
 import { inspectProject, createWorkspace, snapshotWorkspace, collectArtifact, integrateArtifact } from './goal-workspaces.mjs';
@@ -24,7 +25,7 @@ const integer = (minimum, maximum = 1000) => ({ type: 'integer', minimum, maximu
 const object = (properties, required) => ({ type: 'object', additionalProperties: false, properties, required });
 const modeSchema = { type: 'string', enum: ['plan', 'edit'] };
 const workerProperties = {
-  worker: { type: 'string', enum: ['zcode', 'claude', 'codex', 'hermes'] }, provider: text(200), model: text(200),
+  worker: { type: 'string', enum: WORKERS }, provider: text(200), model: text(200),
   effort: text(80), endpoint: text(4096), mode: modeSchema,
 };
 const executionSchema = object({ project: text(4096), ...workerProperties, read_scope: paths, task: text(24000),

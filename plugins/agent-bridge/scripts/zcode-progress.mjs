@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9_.:/-]{1,200}$/.test(value) ? value : null;
 const count = value => Number.isFinite(value) && value >= 0 ? value : undefined;
 const phases = new Set(['starting', 'waiting_for_model', 'reasoning', 'responding', 'preparing_tool', 'tools', 'blocked', 'collecting', 'completed', 'failed']);
-export const PROGRESS_SOURCES = ['zcode-session-events', 'codex-app-server', 'claude-cli', 'hermes-runtime'];
+export const PROGRESS_SOURCES = ['zcode-session-events', 'codex-app-server', 'claude-cli', 'hermes-runtime', 'deepseek-headless'];
 
 export function createProgressTracker(job, { source = 'zcode-session-events', worker = 'zcode', now = Date.now, intervalMs = 1000, reportIntervalMs = 30000 } = {}) {
   const file = path.join(job, 'progress.json');

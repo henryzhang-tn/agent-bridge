@@ -1,10 +1,10 @@
 # Agent Bridge
 
-当前版本：0.2.3。更新记录见 [CHANGELOG](CHANGELOG.md)。
+当前版本：0.2.5。更新记录见 [CHANGELOG](CHANGELOG.md)。
 
 Agent Bridge 是插件，包含 MCP 执行核心、`dispatch` 和 `loop` Skill。Skill 指导宿主如何派发、协作与验收，MCP 负责执行并持久化状态。
 
-由当前宿主 Agent 选择 worker、模型和推理强度，Bridge 执行任务，结果交回宿主验收。装在 Codex、Claude Code、Z Code 或 Hermes 中，就由对应的当前会话调度；仍可调用其他 worker。
+由当前宿主 Agent 选择 worker、模型和推理强度，Bridge 执行任务，结果交回宿主验收。装在 Codex、Claude Code、Z Code、Hermes 或 Antigravity 中，就由对应的当前会话调度；仍可调用其他 worker。
 
 ## 核心实现
 
@@ -12,7 +12,7 @@ Agent Bridge 是插件，包含 MCP 执行核心、`dispatch` 和 `loop` Skill�
 flowchart LR
     U[用户] --> H[当前宿主 Agent]
     H -->|选 worker / 模型 / 任务范围| B[Agent Bridge MCP]
-    B --> W[Z Code / Claude Code / Codex / Hermes]
+    B --> W[Z Code / Claude Code / Codex / Hermes / DeepSeek Harness]
     W -->|执行结果| B
     B -->|摘要与状态| H
     H -->|检查 diff 和验证结果| U
@@ -71,6 +71,7 @@ node plugins/agent-bridge/scripts/bridge.mjs workers
 | Claude Code | 本地使用 `claude --plugin-dir ./plugins/agent-bridge`；市场安装见下方 |
 | Z Code | 在插件市场添加本仓库，通过 `.claude-plugin/marketplace.json` 的目录安装；包内有 Z Code 专用清单 |
 | Hermes | 运行 `node scripts/host-config.mjs hermes`，将输出合并到 Hermes 配置，保留已有 MCP 和 Skill 配置 |
+| Antigravity | 将 [插件目录](plugins/agent-bridge/) 放到 `~/.gemini/config/plugins/agent-bridge`（或通过 `~/.gemini/config/plugins.json` 引用所在 `plugins` 目录并设置 `include_only: ["agent-bridge"]`）；仅接入 MCP 时运行 `node scripts/host-config.mjs antigravity` 合并到 `~/.gemini/config/mcp_config.json` |
 
 Codex 只注册 MCP 的方式：
 
@@ -95,7 +96,9 @@ Claude Code 市场安装：
 $agent-bridge:dispatch -w=zcode -m=GLM-5.3 -e=high 只读分析当前项目
 ```
 
-`-w` 指定 worker（`zcode / claude / codex / hermes`），`-m` 指定模型，`-e` 指定推理强度。参数可省略，也支持用中文逗号分隔；未指定的参数由宿主选择。Codex worker 复用其生效配置中的默认 provider 与既有登录，支持 ChatGPT 登录、API Key 和自定义 `base_url`；预检通过本地运行时确定实际服务地址。
+`-w` 指定 worker（`zcode / claude / codex / hermes / deepseek`），`-m` 指定模型，`-e` 指定推理强度。参数可省略，也支持用中文逗号分隔；未指定的参数由宿主选择。Codex worker 复用其生效配置中的默认 provider 与既有登录，支持 ChatGPT 登录、API Key 和自定义 `base_url`；预检通过本地运行时确定实际服务地址。
+
+DeepSeek Harness 使用 `-w=deepseek`，支持已安装的 `dsh` 和 macOS 官方桌面版内置 CLI。默认读取原生 `desktop` profile，按既有 `deepseek-account` 登录或 `deepseek-official` API 配置执行；每个任务使用独立运行目录并支持原生续接。模型和推理档以发现结果为准，例如 `$agent-bridge:dispatch -w=deepseek -e=high <任务>`。配置和当前工具边界见 [核心实现](plugins/agent-bridge/README.md#deepseek-harness)。
 
 Claude worker 支持既有原生订阅登录；显式配置的 API 路由继续优先，不静默切换认证或计费来源。Z Code 复用本机运行时配置，但当前无头链路若需要桌面账号代理，会明确返回阻塞原因；读取到配置、桌面有模型或目录为空均不能证明订阅已接通或失效。
 

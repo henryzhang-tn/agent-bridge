@@ -9,9 +9,9 @@ export function classifyFailure(value = {}) {
   const code = String(raw).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
   const key = code.replace(/[-_]/g, '').toLowerCase();
   let kind = 'unknown', retryable = false;
-  if (['insufficientquota', 'quotaexceeded', 'quotaexhausted', 'usagelimitexceeded', 'creditbalanceexhausted'].includes(key)) kind = 'quota_exhausted';
+  if (['insufficientquota', 'quotaexceeded', 'quotaexhausted', 'usagelimitexceeded', 'creditbalanceexhausted', 'quota', 'accountquota'].includes(key)) kind = 'quota_exhausted';
   else if (['ratelimit', 'ratelimiterror', 'ratelimitexceeded', 'ratelimited', 'overloadederror', '429'].includes(key)) { kind = 'rate_limited'; retryable = true; }
-  else if (['authenticationfailed', 'authenticationerror', 'nativeauthenticationunavailable', 'unauthorized', 'invalidapikey', 'nativeaccountbridgerequired', '401'].includes(key)) kind = 'authentication';
+  else if (['authenticationfailed', 'authenticationerror', 'nativeauthenticationunavailable', 'unauthorized', 'invalidapikey', 'nativeaccountbridgerequired', '401', 'auth', 'accountsigninrequired', 'accounttokeninvalid', 'missingcredential', 'invalidcredential'].includes(key)) kind = 'authentication';
   else if (['controlrpctimeout', 'codexconfigurationrpctimeout', 'codexconfigurationbudgetexhausted', 'configurationrpctimeout', 'rpctimeout', 'etimedout', 'timeout'].includes(key)) { kind = 'timeout'; retryable = true; }
   else if (['runtimestartupfailed', 'enoent', 'eacces', 'emptymodelcatalog'].includes(key)) kind = 'startup';
   const resetAt = error.reset_at || error.resetsAt;

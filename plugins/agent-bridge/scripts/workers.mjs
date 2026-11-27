@@ -2,9 +2,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const WORKERS = ['zcode', 'claude', 'codex', 'hermes'];
+export const WORKERS = ['zcode', 'claude', 'codex', 'hermes', 'deepseek'];
 export function entryFor(worker) {
   if (worker === 'zcode') return process.env.ZCODE_WORKER_ENTRY || '/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs';
+  if (worker === 'deepseek') {
+    if (process.env.DEEPSEEK_WORKER_ENTRY) return process.env.DEEPSEEK_WORKER_ENTRY;
+    const candidates = (process.env.PATH || '').split(path.delimiter).map(p => path.join(p, 'dsh'));
+    candidates.push(path.join(os.homedir(), '.local/bin/dsh'), '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh');
+    return candidates.find(p => fs.existsSync(p)) || candidates[0];
+  }
   if (worker === 'codex') {
     if (process.env.CODEX_WORKER_ENTRY) return process.env.CODEX_WORKER_ENTRY;
     const bundled = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
@@ -28,7 +34,8 @@ export function workers() {
     const entry = entryFor(worker);
     return { worker, installed: !!entry && fs.existsSync(entry), entry,
       runtime: { zcode: 'Z Code app-server', claude: 'Claude Code headless CLI with configured third-party inference',
-        codex: 'Codex CLI app-server with its configured model provider', hermes: 'Installed Hermes AIAgent runtime in an isolated job profile' }[worker],
+        codex: 'Codex CLI app-server with its configured model provider', hermes: 'Installed Hermes AIAgent runtime in an isolated job profile',
+        deepseek: 'DeepSeek Harness headless CLI in an isolated job profile' }[worker],
       modes: ['plan', 'edit'] };
   });
 }

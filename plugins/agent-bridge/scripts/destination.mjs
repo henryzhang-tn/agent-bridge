@@ -7,8 +7,9 @@ import { promisify } from 'node:util';
 import { configuredClaude, claudeAuthentication } from './claude-config.mjs';
 import { entryFor } from './workers.mjs';
 import { readCodexConfiguration, routingFromConfig } from './codex-config.mjs';
+import { configuredDeepSeek } from './deepseek-config.mjs';
 
-export const HOSTS = ['codex', 'claude', 'zcode', 'hermes', 'generic'];
+export const HOSTS = ['codex', 'claude', 'zcode', 'hermes', 'antigravity', 'generic'];
 export function hostName() {
   const host = process.env.AGENT_BRIDGE_HOST || 'generic';
   if (!HOSTS.includes(host)) throw new Error('Unsupported AGENT_BRIDGE_HOST');
@@ -63,6 +64,9 @@ export async function destinationFor(worker, provider, env = process.env, projec
     result = { provider: config.provider, endpoint: endpoint(config.base), authMode: config.authMode };
   } else if (worker === 'codex') {
     result = await codexDestination(provider, env, project);
+  } else if (worker === 'deepseek') {
+    const config = await configuredDeepSeek(env, project);
+    result = { provider: config.provider, endpoint: endpoint(config.base) };
   } else if (worker === 'hermes') {
     const adapter = new URL('./hermes-adapter.py', import.meta.url);
     let stdout;

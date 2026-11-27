@@ -8,7 +8,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { hostName } from './destination.mjs';
-import { entryFor } from './workers.mjs';
+import { WORKERS, entryFor } from './workers.mjs';
+import { deepseekConfigFiles } from './deepseek-config.mjs';
 import { validateGoalDesign } from './design-link.mjs';
 import { recordUsageReset } from './usage-reset.mjs';
 import { contractSchema, checksSchema, validateValue } from './quality.mjs';
@@ -21,7 +22,7 @@ const exec = promisify(execFile);
 const text = (description, maxLength = 500) => ({ type: 'string', minLength: 1, maxLength, description });
 const project = text('Absolute path to the authorized local project directory.', 4096);
 const job = text('Absolute job path returned by dispatch_task.', 4096);
-const worker = { type: 'string', enum: ['zcode', 'claude', 'codex', 'hermes'], description: 'Execution agent chosen by the dispatcher. claude uses local Claude Code; codex uses the local Codex CLI app-server; each reuses its own configured inference provider.' };
+const worker = { type: 'string', enum: WORKERS, description: 'Execution agent chosen by the dispatcher. claude uses local Claude Code; codex uses the local Codex CLI app-server; deepseek uses DeepSeek Harness headless CLI; each reuses its own configured inference provider.' };
 const schema = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
 const annotations = (readOnlyHint, openWorldHint = false) => ({ readOnlyHint, destructiveHint: false, openWorldHint });
 const selection = {
@@ -31,7 +32,7 @@ const selection = {
   effort: text('Supported reasoning level selected by the host agent.', 80),
   selection_reason: text('Brief operational reason for this selection; no chain of thought.'),
   read_scope: { type: 'array', maxItems: 50, items: text('Existing relative project file or directory; use . for project-wide access.', 4096), description: 'Declared source read scope. Empty means no source reads. Project instructions/task metadata remain readable. This is not OS isolation.' },
-  mode: { type: 'string', enum: ['plan', 'edit'], description: 'plan exposes file read/search; edit permits edits and scoped commands for Z Code/Hermes/Codex. Claude tests stay with the host. Both modes can send source to the inference provider.' },
+  mode: { type: 'string', enum: ['plan', 'edit'], description: 'plan exposes file read/search; edit permits edits and scoped commands for Z Code/Hermes/Codex. Claude and DeepSeek commands/tests stay with the host. Both modes can send source to the inference provider.' },
   timeout_seconds: { type: 'integer', minimum: 1, maximum: 2592000, description: 'Optional explicit task runtime budget in seconds; it is enforced and may exceed one hour. Omit it for no total-time deadline: long tasks are never killed on elapsed wall-clock alone.' },
 };
 const requiredSelection = ['worker', 'project', 'task', 'provider', 'model', 'effort', 'selection_reason', 'read_scope', 'mode'];
@@ -61,7 +62,7 @@ export const tools = [
   { name: 'record_review', description: 'The dispatching host records independent evidence for every task_contract criterion after the job and its processes end. Never copy worker claims as host verification. All criteria must pass with their required verification kind to mark acceptance; failures request changes and unverified items remain incomplete. Does not call a model or change execution status. Reuse review_id after a lost reply; changed checks require a fresh ID.', inputSchema: schema({
     job, review_id: { ...text('Unique ID for this host review; retries with identical checks reuse the saved record.', 128), pattern: '^[A-Za-z0-9._:-]{1,128}$' }, checks: checksSchema,
   }, ['job', 'review_id', 'checks']), annotations: annotations(false) },
-  { name: 'continue_task', description: 'Explicitly continue an ended/interrupted job after re-preflight. Requires a fresh preparation, a fresh request_id, the unchanged worker/provider/model/effort/mode/scope and a continuation task card. Refuses while the old supervisor or worker still lives. Uses native resume for Z Code, Codex and Claude; labels checkpoint-based continuation for Hermes and prompt transport. Retrying the same continuation ID and unchanged parameters returns the existing job without another turn. No automatic replay: recover_result only reads saved results and never resumes execution.', inputSchema: schema({
+  { name: 'continue_task', description: 'Explicitly continue an ended/interrupted job after re-preflight. Requires a fresh preparation, a fresh request_id, the unchanged worker/provider/model/effort/mode/scope and a continuation task card. Refuses while the old supervisor or worker still lives. Uses native resume for Z Code, Codex, Claude and DeepSeek Harness; labels checkpoint-based continuation for Hermes and prompt transport. Retrying the same continuation ID and unchanged parameters returns the existing job without another turn. No automatic replay: recover_result only reads saved results and never resumes execution.', inputSchema: schema({
     ...selection,
     job,
     prepared_ref: { ...text('Fresh reference from a new prepare_dispatch for this continuation.', 32), pattern: '^[a-f0-9]{32}$' },
@@ -106,7 +107,8 @@ function catalogKey(args) {
     path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'),
     path.join(process.env.HERMES_WORKER_HOME || path.join(home, '.hermes'), 'config.yaml'),
     path.join(process.env.HERMES_WORKER_HOME || path.join(home, '.hermes'), '.env'),
-    process.env.ZCODE_BUILTIN_PROVIDER_CONFIG_FILE, process.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE || path.join(home, '.zcode/v2/provider_config.json')].filter(Boolean);
+    process.env.ZCODE_BUILTIN_PROVIDER_CONFIG_FILE, process.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE || path.join(home, '.zcode/v2/provider_config.json'),
+    ...deepseekConfigFiles(process.env, args.project)].filter(Boolean);
   let parent = fs.realpathSync(args.project);
   while (true) {
     files.push(path.join(parent, '.codex/config.toml'));

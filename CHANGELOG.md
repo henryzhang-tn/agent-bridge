@@ -2,6 +2,14 @@
 
 ## 未发布
 
+- 新增 Antigravity 宿主接入支持：在 `HOSTS` 与 `host-config.mjs` 中支持 `antigravity`，生成插件根 `mcp_config.json`（使用 `${PLUGIN_ROOT}` 与 `AGENT_BRIDGE_HOST=antigravity`），并补充宿主测试与接入文档。
+- 验证 Z Code 3.16.2 的 Coding Plan API Key 独立接入，补充原生个人 provider 的模板、group 与配置字段约束，避免无效配置导致空模型目录。
+
+## 0.2.5 — 2026-10-31
+
+- 本机 Codex 插件已通过正式本地 marketplace 安装到 0.2.5，并以既有 `deepseek-account` / `deepseek-flash` 完成一次非私人短文本线上验证；不代表其他模型权限或剩余额度已验证。
+- 新增 `deepseek` worker，接入官方 DeepSeek Harness CLI/桌面版：解析原生账号或 API 路由、隔离任务 profile、预检目的地、发现模型和推理档、记录进度与审批阻塞，并支持原生会话续接；真实 Harness 已通过本地模拟 API 验证。
+
 ## 0.2.4 — 2026-10-27
 
 - 分开计算设计返工、实现返工、格式修复、启动重试和额度恢复；目标状态显示剩余额度与受限动作，明确失败的启动不再耗费质量返工次数。

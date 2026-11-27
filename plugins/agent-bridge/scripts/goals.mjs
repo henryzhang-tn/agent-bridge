@@ -4,6 +4,7 @@ import { validateDesignResult, designTaskInstructions } from './design-validatio
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { hostName, endpoint } from './destination.mjs';
+import { WORKERS } from './workers.mjs';
 import { validateValue, contractSchema, checksSchema, taskContract, reviewChecks } from './quality.mjs';
 import { delegationLevelSchema, taskRoleSchema, feedbackSchema, designTools, level, requiresDesign, delegationState,
   beginDesign, assertDelegationActor, submitDesign, reviewDesign, assertApprovedDesign, designIsCurrent,
@@ -21,7 +22,7 @@ const localId = { ...str(80), pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$' };
 const strings = { type: 'array', maxItems: 50, items: str(4096) };
 const obj = (properties, required) => ({ type: 'object', additionalProperties: false, properties, required });
 const selection = {
-  project: str(4096), worker: { type: 'string', enum: ['zcode', 'claude', 'codex', 'hermes'] },
+  project: str(4096), worker: { type: 'string', enum: WORKERS },
   provider: str(200), model: str(200), effort: str(80), endpoint: str(4096),
   mode: { type: 'string', enum: ['plan', 'edit'] }, read_scope: strings,
   task: str(24000), task_contract: contractSchema, selection_reason: str(500),

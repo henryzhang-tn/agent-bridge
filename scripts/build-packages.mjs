@@ -16,6 +16,11 @@ const server = host => ({ command: '${CLAUDE_PLUGIN_ROOT}/scripts/launch-mcp', e
 write('mcp/codex.json', { mcpServers: { agent_bridge: { command: './scripts/launch-mcp', cwd: '.', env: { AGENT_BRIDGE_HOST: 'codex' },
   env_vars: ['PATH', 'HOME', 'CODEX_MCP_NODE_PATH', 'AGENT_BRIDGE_NODE_PATH'], startup_timeout_sec: 10, tool_timeout_sec: 60 } } });
 write('.mcp.json', { mcpServers: { agent_bridge: server('generic') } });
+write('mcp_config.json', { mcpServers: { agent_bridge: {
+  command: '/bin/sh',
+  args: ['${PLUGIN_ROOT}/scripts/launch-mcp'],
+  env: { AGENT_BRIDGE_HOST: 'antigravity' },
+} } });
 write('mcp.json', { $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
   mcpServers: { agent_bridge: { type: 'stdio', command: './scripts/launch-mcp', env: { AGENT_BRIDGE_HOST: 'codex' } } } });
 write('.codex-plugin/plugin.json', { ...metadata, skills: './skills/', mcpServers: './mcp/codex.json', interface: {
@@ -26,4 +31,4 @@ write('.codex-plugin/plugin.json', { ...metadata, skills: './skills/', mcpServer
 for (const host of ['claude', 'zcode']) write(`.${host}-plugin/plugin.json`, {
   ...metadata, skills: './skills/', mcpServers: { agent_bridge: server(host) },
 });
-console.log('Generated Codex, Claude Code, Z Code and portable manifests.');
+console.log('Generated Codex, Claude Code, Z Code, Antigravity and portable manifests.');
