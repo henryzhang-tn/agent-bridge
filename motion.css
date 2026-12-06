@@ -1,0 +1,51 @@
+@media (prefers-reduced-motion: no-preference) {
+  .reveal-in { animation: section-enter .58s cubic-bezier(.2, .65, .25, 1) both; }
+  .flow-panel:not([hidden]) { animation: panel-enter .29s ease-out both; }
+  .mode-panel.is-current { animation: panel-enter .33s ease-out both; }
+  .mode-panel.is-current .chart-node { animation: node-enter .46s cubic-bezier(.2, .65, .25, 1) both; }
+  .mode-panel.is-current .chart-node:nth-child(2) { animation-delay: 70ms; }
+  .mode-panel.is-current .chart-node:nth-child(3) { animation-delay: 125ms; }
+  .mode-panel.is-current .chart-node:nth-child(4) { animation-delay: 180ms; }
+  .mode-panel.is-current .chart-branches .chart-node { animation-delay: 100ms; }
+  .mode-panel.is-current .parallel-exit .chart-node { animation-delay: 185ms; }
+  .mode-panel.is-current .serial-chart .chart-node::after,
+  .mode-panel.is-current .chart-branches::before,
+  .mode-panel.is-current .chart-branches::after {
+    animation: connector-enter .60s ease-out both;
+  }
+  .reveal-in .platform-connector::before {
+    --connector-start: 0 1;
+    transform-origin: left top;
+    animation: connector-trace .54s ease-out both;
+  }
+  .diagram-dialog[open] { animation: panel-enter .23s ease-out both; }
+}
+
+@media (max-width: 680px) and (prefers-reduced-motion: no-preference) {
+  .reveal-in .platform-connector::before { --connector-start: 1 0; }
+}
+
+@keyframes section-enter {
+  from { opacity: .78; translate: 0 13px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes panel-enter {
+  from { opacity: .35; translate: 0 7px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes node-enter {
+  from { opacity: .52; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes connector-enter {
+  from { opacity: .12; }
+  to { opacity: 1; }
+}
+
+@keyframes connector-trace {
+  from { scale: var(--connector-start); }
+  to { scale: 1 1; }
+}

@@ -14,7 +14,10 @@
   <link rel="canonical" href="https://henryzhang-tn.github.io/agent-bridge/">
   <link rel="icon" type="image/png" href="./assets/icon.png">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./home.css">
+  <link rel="stylesheet" href="./motion.css">
   <script src="./main.js" defer></script>
+  <script src="./motion.js" defer></script>
 </head>
 <body id="top">
   <a class="skip-link" href="#main">跳转到正文</a>
@@ -24,8 +27,9 @@
         <span class="brand-mark" aria-hidden="true"><i></i></span>Agent Bridge
       </a>
       <nav aria-label="页面导航">
-        <a href="#workflow">工作流程</a>
         <a href="#compatibility">支持平台</a>
+        <a href="#workflow">工作流程</a>
+        <a class="nav-loop" href="./loop/">Agent Loop</a>
         <a href="#start">快速开始</a>
       </nav>
       <a class="github-link" href="https://github.com/henryzhang-tn/agent-bridge">GitHub <span aria-hidden="true">↗</span></a>
@@ -35,7 +39,7 @@
   <main id="main">
     <div class="dark">
       <section class="hero shell" aria-labelledby="hero-title">
-        <div class="hero-copy">
+        <div class="hero-copy" data-reveal>
           <p class="eyebrow"><span></span> 开源 MCP 插件</p>
           <h1 id="hero-title">在当前 AI 助手里，<br><strong>调度其他 Agent</strong></h1>
           <p class="hero-summary">把实现、调研或评审交给合适的 Worker。由当前会话选择模型、确认任务范围、跟踪执行，并验收结果。</p>
@@ -44,7 +48,7 @@
             <a class="button button-secondary" href="#workflow">看一遍流程 <span aria-hidden="true">→</span></a>
           </div>
         </div>
-        <figure class="hero-figure">
+        <figure class="hero-figure" data-reveal>
           <img src="./assets/bridge.jpg" width="1320" height="990" fetchpriority="high" alt="">
           <figcaption>
             <span>当前宿主</span><span class="diagram-arrow" aria-hidden="true">→</span>
@@ -54,29 +58,46 @@
         </figure>
       </section>
 
-      <section class="compatibility shell" id="compatibility" aria-label="支持平台">
-        <div class="compat-group">
-          <h2><span>HOST</span> 可安装的宿主</h2>
-          <ul aria-label="宿主">
-            <li>Codex</li><li>Claude Code</li><li>Z Code</li><li>Hermes</li><li>Antigravity</li>
-          </ul>
-        </div>
-        <div class="compat-group">
-          <h2><span>WORKER</span> 可派发的执行端</h2>
-          <ul aria-label="执行端">
-            <li>Codex</li><li>Claude Code</li><li>Z Code</li><li>Hermes</li><li>DeepSeek Harness</li>
-          </ul>
-        </div>
-      </section>
     </div>
+
+    <section class="platforms" id="compatibility" aria-labelledby="platforms-title">
+      <div class="shell">
+        <div class="platform-heading" data-reveal>
+          <div>
+            <h2 id="platforms-title">支持平台</h2>
+            <p>在 AI 助手里安装 Agent Bridge，通过 MCP 调用已配置的 Worker。</p>
+          </div>
+          <a class="platform-install" href="#start">查看安装步骤 <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="platform-grid" data-reveal>
+          <article class="platform-card">
+            <span class="platform-role">HOST</span>
+            <h3>可安装的宿主</h3>
+            <p>当前会话负责分派任务、选择模型和独立验收。</p>
+            <ul aria-label="支持的宿主">
+              <li>Codex</li><li>Claude Code</li><li>Z Code</li><li>Hermes</li><li>Antigravity</li>
+            </ul>
+          </article>
+          <div class="platform-connector" aria-hidden="true"><span>MCP</span></div>
+          <article class="platform-card">
+            <span class="platform-role">WORKER</span>
+            <h3>可派发的执行端</h3>
+            <p>按任务约定执行调研、实现或评审，再返回产物。</p>
+            <ul aria-label="支持的执行端">
+              <li>Codex</li><li>Claude Code</li><li>Z Code</li><li>Hermes</li><li>DeepSeek Harness</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
 
     <section class="workflow" id="workflow" aria-labelledby="workflow-title">
       <div class="shell">
-        <div class="section-heading">
+        <div class="section-heading" data-reveal>
           <h2 id="workflow-title">从派发到验收</h2>
           <p>当前会话负责决策和验收。MCP 启动 Worker，并保存进度、结果和检查点。</p>
         </div>
-        <div class="flow-grid">
+        <div class="flow-grid" data-reveal>
           <div class="flow-tabs" role="tablist" aria-label="派发流程" aria-orientation="vertical">
             <button type="button" class="flow-tab" role="tab" id="discover-tab" aria-controls="discover-panel" aria-selected="true">
               <span class="step-label" aria-hidden="true">01</span><span class="step-text"><b>选择执行端和模型</b><span>确认可用的 Worker、模型及推理强度。</span></span>
@@ -140,18 +161,36 @@
           </div>
         </div>
 
-        <aside class="goal-note" aria-labelledby="goal-title">
-          <div>
-            <h3 id="goal-title">用 Goal Loop 管理多轮任务</h3>
-            <p>按轮次推进设计、实现和返修，也可以让多个 Worker 在独立工作区并行执行，再由宿主验收和集成。</p>
+      </div>
+    </section>
+
+    <section class="loop-preview dark" id="agent-loop" aria-labelledby="loop-preview-title">
+      <div class="shell loop-preview-grid">
+        <div class="loop-preview-copy" data-reveal>
+          <p class="eyebrow"><span></span> 多轮任务</p>
+          <h2 id="loop-preview-title">Agent Loop</h2>
+          <p>把同一目标下的设计、实现、评审和返修接起来。宿主按预算决定下一步，并对整合后的结果做最终验收。</p>
+          <a class="button button-primary" href="./loop/">探索 Agent Loop <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="loop-preview-diagram" aria-label="Agent Loop 的两种流程" data-reveal>
+          <div class="loop-preview-route">
+            <h3>串行推进</h3>
+            <ol>
+              <li>派发</li><li>评审</li><li>按需返修</li><li>整体验收</li>
+            </ol>
           </div>
-          <a href="https://github.com/henryzhang-tn/agent-bridge/blob/main/plugins/agent-bridge/GOAL_LOOP.md">阅读 Goal Loop 文档 <span aria-hidden="true">↗</span></a>
-        </aside>
+          <div class="loop-preview-route">
+            <h3>并行执行</h3>
+            <ol>
+              <li>独立工作区</li><li>逐份审核</li><li>串行集成</li><li>整体验收</li>
+            </ol>
+          </div>
+        </div>
       </div>
     </section>
 
     <section class="quick-start dark" id="start" aria-labelledby="start-title">
-      <div class="shell quick-grid">
+      <div class="shell quick-grid" data-reveal>
         <div>
           <h2 id="start-title">快速开始</h2>
           <p>使用 Node.js 22+ 和 POSIX 环境，先配置至少一个 Worker。克隆仓库后，可用下面的命令检查本机可发现的执行端。</p>
