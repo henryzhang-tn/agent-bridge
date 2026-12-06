@@ -13,10 +13,10 @@ const plugin = path.join(root, 'plugins/agent-bridge');
 const json = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const exec = promisify(execFile);
 
-async function connect(t, config, host) {
-  const expand = value => value.replaceAll('${CLAUDE_PLUGIN_ROOT}', plugin).replaceAll('${PLUGIN_ROOT}', plugin);
+async function connect(t, config, host, pluginRoot = plugin) {
+  const expand = value => value.replaceAll('${CLAUDE_PLUGIN_ROOT}', pluginRoot).replaceAll('${PLUGIN_ROOT}', pluginRoot);
   const command = expand(config.command);
-  const child = spawn(command.startsWith('.') ? path.resolve(plugin, command) : command,
+  const child = spawn(command.startsWith('.') ? path.resolve(pluginRoot, command) : command,
     (config.args || []).map(expand), { cwd: os.tmpdir(), env: { ...process.env, ...config.env, AGENT_BRIDGE_NODE_PATH: process.execPath }, stdio: ['pipe', 'pipe', 'pipe'] });
   const pending = new Map(); let next = 0;
   const lines = readline.createInterface({ input: child.stdout });
@@ -52,8 +52,14 @@ test('Codex, Claude, Z Code and Antigravity package entry points start the share
     const declared = typeof manifest.mcpServers === 'string' ? json(path.join(plugin, manifest.mcpServers)).mcpServers : manifest.mcpServers;
     await t.test(host, child => connect(child, declared.agent_bridge, host));
   }
-  const agyConfig = json(path.join(plugin, 'mcp_config.json')).mcpServers.agent_bridge;
-  await t.test('antigravity', child => connect(child, agyConfig, 'antigravity'));
+  await t.test('antigravity with a symlinked plugin directory', child => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-bridge-host-'));
+    child.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const linkedPlugin = path.join(directory, 'agent-bridge');
+    fs.symlinkSync(plugin, linkedPlugin, 'dir');
+    const config = json(path.join(linkedPlugin, 'mcp_config.json')).mcpServers.agent_bridge;
+    return connect(child, config, 'antigravity', linkedPlugin);
+  });
 });
 
 test('Hermes, Antigravity and generic host configuration is usable and does not mutate host settings', async t => {

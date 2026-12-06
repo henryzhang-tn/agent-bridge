@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-bridge_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+bridge_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 if [ -n "${AGENT_BRIDGE_NODE_PATH:-}" ] && [ -x "$AGENT_BRIDGE_NODE_PATH" ]; then
   exec "$AGENT_BRIDGE_NODE_PATH" "$bridge_dir/mcp-server.mjs"
 fi
