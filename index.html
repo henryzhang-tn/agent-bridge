@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Bridge — 在当前 AI 助手里调度其他 Agent</title>
+  <meta name="description" content="Agent Bridge 是一个开源 MCP 插件。让 Codex、Claude Code、Z Code、Hermes 或 Antigravity 委派任务、跟踪执行并独立验收结果。">
+  <meta name="theme-color" content="#151411">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Agent Bridge">
+  <meta property="og:description" content="在当前 AI 助手里调度其他 Agent，从任务预检到独立验收。">
+  <meta property="og:url" content="https://henryzhang-tn.github.io/agent-bridge/">
+  <meta property="og:image" content="https://henryzhang-tn.github.io/agent-bridge/assets/bridge.jpg">
+  <link rel="canonical" href="https://henryzhang-tn.github.io/agent-bridge/">
+  <link rel="icon" type="image/png" href="./assets/icon.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./main.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">跳转到正文</a>
+  <header class="site-header">
+    <div class="shell navigation">
+      <a class="brand" href="#top" aria-label="Agent Bridge 首页">
+        <span class="brand-mark" aria-hidden="true"><i></i></span>Agent Bridge
+      </a>
+      <nav aria-label="页面导航">
+        <a href="#workflow">工作流程</a>
+        <a href="#compatibility">支持平台</a>
+        <a href="#start">快速开始</a>
+      </nav>
+      <a class="github-link" href="https://github.com/henryzhang-tn/agent-bridge">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="dark">
+      <section class="hero shell" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow"><span></span> 开源 MCP 插件</p>
+          <h1 id="hero-title">在当前 AI 助手里，<br><strong>调度其他 Agent</strong></h1>
+          <p class="hero-summary">把实现、调研或评审交给合适的 Worker。由当前会话选择模型、确认任务范围、跟踪执行，并验收结果。</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#start">快速开始 <span aria-hidden="true">↓</span></a>
+            <a class="button button-secondary" href="#workflow">看一遍流程 <span aria-hidden="true">→</span></a>
+          </div>
+        </div>
+        <figure class="hero-figure">
+          <img src="./assets/bridge.jpg" width="1320" height="990" fetchpriority="high" alt="">
+          <figcaption>
+            <span>当前宿主</span><span class="diagram-arrow" aria-hidden="true">→</span>
+            <span>MCP</span><span class="diagram-arrow" aria-hidden="true">→</span>
+            <span>Worker</span>
+          </figcaption>
+        </figure>
+      </section>
+
+      <section class="compatibility shell" id="compatibility" aria-label="支持平台">
+        <div class="compat-group">
+          <h2><span>HOST</span> 可安装的宿主</h2>
+          <ul aria-label="宿主">
+            <li>Codex</li><li>Claude Code</li><li>Z Code</li><li>Hermes</li><li>Antigravity</li>
+          </ul>
+        </div>
+        <div class="compat-group">
+          <h2><span>WORKER</span> 可派发的执行端</h2>
+          <ul aria-label="执行端">
+            <li>Codex</li><li>Claude Code</li><li>Z Code</li><li>Hermes</li><li>DeepSeek Harness</li>
+          </ul>
+        </div>
+      </section>
+    </div>
+
+    <section class="workflow" id="workflow" aria-labelledby="workflow-title">
+      <div class="shell">
+        <div class="section-heading">
+          <h2 id="workflow-title">从派发到验收</h2>
+          <p>当前会话负责决策和验收。MCP 启动 Worker，并保存进度、结果和检查点。</p>
+        </div>
+        <div class="flow-grid">
+          <div class="flow-tabs" role="tablist" aria-label="派发流程" aria-orientation="vertical">
+            <button type="button" class="flow-tab" role="tab" id="discover-tab" aria-controls="discover-panel" aria-selected="true">
+              <span class="step-label" aria-hidden="true">01</span><span class="step-text"><b>选择执行端和模型</b><span>确认可用的 Worker、模型及推理强度。</span></span>
+            </button>
+            <button type="button" class="flow-tab" role="tab" id="prepare-tab" aria-controls="prepare-panel" aria-selected="false" tabindex="-1">
+              <span class="step-label" aria-hidden="true">02</span><span class="step-text"><b>预检目的地和范围</b><span>核对服务地址、读取范围和授权。</span></span>
+            </button>
+            <button type="button" class="flow-tab" role="tab" id="dispatch-tab" aria-controls="dispatch-panel" aria-selected="false" tabindex="-1">
+              <span class="step-label" aria-hidden="true">03</span><span class="step-text"><b>按任务约定派发</b><span>明确改动边界、交付物和验收标准。</span></span>
+            </button>
+            <button type="button" class="flow-tab" role="tab" id="observe-tab" aria-controls="observe-panel" aria-selected="false" tabindex="-1">
+              <span class="step-label" aria-hidden="true">04</span><span class="step-text"><b>查看进度和结果</b><span>用任务 ID 查看执行阶段、阻塞和产物。</span></span>
+            </button>
+            <button type="button" class="flow-tab" role="tab" id="review-tab" aria-controls="review-panel" aria-selected="false" tabindex="-1">
+              <span class="step-label" aria-hidden="true">05</span><span class="step-text"><b>记录独立验收</b><span>宿主核对产物和测试，逐项记录证据。</span></span>
+            </button>
+          </div>
+          <div class="terminal flow-example">
+            <div class="terminal-bar"><span class="terminal-dot" aria-hidden="true"></span>MCP 调用示意</div>
+            <div class="flow-panel" role="tabpanel" tabindex="0" id="discover-panel" aria-labelledby="discover-tab">
+              <p class="example-prompt"><span aria-hidden="true">›</span> <code>list_workers</code></p>
+              <p class="example-prompt"><span aria-hidden="true">›</span> <code>list_models</code></p>
+              <dl>
+                <div><dt>宿主</dt><dd>Codex</dd></div>
+                <div><dt>候选 Worker</dt><dd>Z Code、Claude Code、DeepSeek Harness</dd></div>
+                <div><dt>模型和推理强度</dt><dd>以当前 Worker 的发现结果为准</dd></div>
+              </dl>
+            </div>
+            <div class="flow-panel" role="tabpanel" tabindex="0" id="prepare-panel" aria-labelledby="prepare-tab" hidden>
+              <p class="example-prompt"><span aria-hidden="true">›</span> <code>prepare_dispatch</code></p>
+              <dl>
+                <div><dt>模型服务地址</dt><dd>从所选 Worker 的本地配置解析</dd></div>
+                <div><dt>读取范围</dt><dd>例如 <code>src/settings</code> 和相关测试</dd></div>
+                <div><dt>派发前确认</dt><dd>宿主核对现有授权是否覆盖范围和目的地</dd></div>
+              </dl>
+            </div>
+            <div class="flow-panel" role="tabpanel" tabindex="0" id="dispatch-panel" aria-labelledby="dispatch-tab" hidden>
+              <p class="example-prompt"><span aria-hidden="true">›</span> <code>dispatch_task</code></p>
+              <dl>
+                <div><dt>任务</dt><dd>修复设置页保存失败</dd></div>
+                <div><dt>允许改动</dt><dd>设置页和相关测试</dd></div>
+                <div><dt>验收标准</dt><dd>保存成功后刷新，仍能读取已保存设置</dd></div>
+                <div><dt>返回</dt><dd>异步任务 ID</dd></div>
+              </dl>
+            </div>
+            <div class="flow-panel" role="tabpanel" tabindex="0" id="observe-panel" aria-labelledby="observe-tab" hidden>
+              <p class="example-prompt"><span aria-hidden="true">›</span> <code>task_status</code></p>
+              <p class="example-prompt"><span aria-hidden="true">›</span> <code>task_result</code></p>
+              <dl>
+                <div><dt>执行进度</dt><dd>查看最近动作、运行阶段和阻塞</dd></div>
+                <div><dt>任务状态</dt><dd><code>ready_for_review</code> · 待验收</dd></div>
+              </dl>
+            </div>
+            <div class="flow-panel" role="tabpanel" tabindex="0" id="review-panel" aria-labelledby="review-tab" hidden>
+              <p class="example-prompt"><span aria-hidden="true">›</span> <code>record_review</code></p>
+              <dl>
+                <div><dt>宿主验证</dt><dd>实际保存并刷新页面，确认新设置仍然存在</dd></div>
+                <div><dt>验收状态</dt><dd><code>accepted</code> · 所有必要项通过</dd></div>
+              </dl>
+            </div>
+          </div>
+        </div>
+
+        <aside class="goal-note" aria-labelledby="goal-title">
+          <div>
+            <h3 id="goal-title">用 Goal Loop 管理多轮任务</h3>
+            <p>按轮次推进设计、实现和返修，也可以让多个 Worker 在独立工作区并行执行，再由宿主验收和集成。</p>
+          </div>
+          <a href="https://github.com/henryzhang-tn/agent-bridge/blob/main/plugins/agent-bridge/GOAL_LOOP.md">阅读 Goal Loop 文档 <span aria-hidden="true">↗</span></a>
+        </aside>
+      </div>
+    </section>
+
+    <section class="quick-start dark" id="start" aria-labelledby="start-title">
+      <div class="shell quick-grid">
+        <div>
+          <h2 id="start-title">快速开始</h2>
+          <p>使用 Node.js 22+ 和 POSIX 环境，先配置至少一个 Worker。克隆仓库后，可用下面的命令检查本机可发现的执行端。</p>
+          <a class="button button-primary" href="https://github.com/henryzhang-tn/agent-bridge#怎么使用">选择宿主并安装 <span aria-hidden="true">↗</span></a>
+        </div>
+        <div>
+          <div class="terminal install-terminal">
+            <div class="terminal-bar">
+              <span class="terminal-dot" aria-hidden="true"></span><span>终端</span>
+              <button class="copy-button" type="button" hidden>复制命令</button>
+            </div>
+            <pre><code id="install-command">git clone https://github.com/henryzhang-tn/agent-bridge.git
+cd agent-bridge
+node plugins/agent-bridge/scripts/bridge.mjs workers</code></pre>
+          </div>
+          <p class="copy-status" role="status"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer dark">
+    <div class="shell footer-inner">
+      <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><i></i></span> Agent Bridge</a>
+      <span><a href="https://github.com/henryzhang-tn/agent-bridge/blob/main/LICENSE">MIT License</a><a href="https://github.com/henryzhang-tn/agent-bridge">GitHub <span aria-hidden="true">↗</span></a></span>
+    </div>
+  </footer>
+</body>
+</html>
