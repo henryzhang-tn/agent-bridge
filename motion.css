@@ -13,16 +13,7 @@
   .mode-panel.is-current .chart-branches::after {
     animation: connector-enter .60s ease-out both;
   }
-  .reveal-in .platform-connector::before {
-    --connector-start: 0 1;
-    transform-origin: left top;
-    animation: connector-trace .54s ease-out both;
-  }
   .diagram-dialog[open] { animation: panel-enter .23s ease-out both; }
-}
-
-@media (max-width: 680px) and (prefers-reduced-motion: no-preference) {
-  .reveal-in .platform-connector::before { --connector-start: 1 0; }
 }
 
 @keyframes section-enter {
@@ -43,9 +34,4 @@
 @keyframes connector-enter {
   from { opacity: .12; }
   to { opacity: 1; }
-}
-
-@keyframes connector-trace {
-  from { scale: var(--connector-start); }
-  to { scale: 1 1; }
 }

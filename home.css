@@ -20,7 +20,7 @@
 }
 
 .platform-heading p {
-  max-width: 31em;
+  max-width: 39em;
   margin-top: 10px;
   color: var(--muted-ink);
 }
@@ -38,94 +38,90 @@
 
 .platform-install:hover { text-decoration: underline; }
 
-.platform-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(58px, 7.5vw, 100px) minmax(0, 1fr);
-  align-items: stretch;
-}
-
-.platform-card {
-  position: relative;
-  padding: clamp(19px, 2.7vw, 36px);
+.platform-comparison {
+  overflow: hidden;
   background: #faf5ed;
   border: 1px solid #cfc1af;
   border-radius: 10px;
 }
 
-.platform-role {
-  display: inline-block;
-  margin-bottom: 13px;
-  color: var(--accent-ink);
-  font: 700 12px var(--mono);
-  letter-spacing: .105em;
+.platform-comparison table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  color: var(--ink);
+  line-height: 1.35;
 }
 
-.platform-card h3 {
-  font-size: clamp(23px, 2.5vw, 33px);
-  line-height: 1.25;
-  letter-spacing: -.035em;
+.platform-comparison :is(th, td) {
+  padding: 8px clamp(9px, 2.5vw, 30px);
+  text-align: left;
 }
 
-.platform-card p {
-  margin-top: 9px;
-  color: var(--muted-ink);
+.platform-comparison thead {
+  background: #eee4d6;
+}
+
+.platform-comparison thead th {
+  padding-block: 10px;
   font-size: 14px;
+  font-weight: 700;
 }
 
-.platform-card ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin: 23px 0 0;
-  padding: 18px 0 0;
-  list-style: none;
+.platform-comparison thead th:first-child {
+  width: 42%;
+}
+
+.platform-comparison thead th span {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 680;
+}
+
+.platform-comparison tbody th {
+  overflow-wrap: anywhere;
+  font-size: clamp(13px, 1.3vw, 17px);
+  font-weight: 650;
+}
+
+.platform-comparison tbody tr {
   border-top: 1px solid #e2d7c9;
 }
 
-.platform-card li {
-  padding: 3px 9px;
-  background: #ede5d9;
-  border-radius: 5px;
+.platform-one-role {
+  background: #f7eee2;
+}
+
+.platform-status {
+  display: inline-block;
+  padding: 2px 8px;
+  color: #655a4e;
+  background: #eae1d4;
+  border-radius: 4px;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 650;
-  white-space: nowrap;
 }
 
-.platform-connector {
-  position: relative;
+.platform-status.is-supported {
+  color: #7d2e12;
+  background: #f4dfcf;
+}
+
+.platform-notes {
   display: grid;
-  place-items: center;
-  color: var(--accent-ink);
-  font: 750 11px var(--mono);
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 20px;
+  padding: 10px clamp(9px, 2.5vw, 30px);
+  color: var(--muted-ink);
+  border-top: 1px solid #e2d7c9;
+  font-size: 13px;
+  line-height: 1.55;
 }
 
-.platform-connector::before {
-  content: "";
-  position: absolute;
-  inset: 50% 0 auto;
-  height: 1px;
-  background: #b87f65;
-}
-
-.platform-connector::after {
-  content: "";
-  position: absolute;
-  top: calc(50% - 3px);
-  right: 2px;
-  width: 7px;
-  height: 7px;
-  border-top: 1px solid #955137;
-  border-right: 1px solid #955137;
-  transform: rotate(45deg);
-}
-
-.platform-connector span {
-  z-index: 1;
-  padding: 5px 8px;
-  background: #f7eadd;
-  border: 1px solid #bb8f7a;
-  border-radius: 4px;
-}
+.platform-notes strong { color: var(--ink); }
 
 .loop-preview {
   padding-block: clamp(60px, 7vw, 100px);
@@ -214,25 +210,7 @@
     margin-bottom: 21px;
   }
 
-  .platform-grid { grid-template-columns: 1fr; }
-
-  .platform-card ul {
-    margin-top: 17px;
-    padding-top: 13px;
-  }
-
-  .platform-connector { height: 40px; }
-
-  .platform-connector::before {
-    inset: 0 auto 0 50%;
-    width: 1px;
-    height: auto;
-  }
-
-  .platform-connector::after {
-    inset: auto auto 2px calc(50% - 3px);
-    transform: rotate(135deg);
-  }
+  .platform-notes { grid-template-columns: 1fr; }
 
   .loop-preview-grid { grid-template-columns: 1fr; }
 }

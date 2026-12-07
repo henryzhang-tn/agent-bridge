@@ -16,8 +16,10 @@
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./home.css">
   <link rel="stylesheet" href="./motion.css">
+  <link rel="stylesheet" href="./chapters.css">
   <script src="./main.js" defer></script>
   <script src="./motion.js" defer></script>
+  <script src="./chapters.js" defer></script>
 </head>
 <body id="top">
   <a class="skip-link" href="#main">跳转到正文</a>
@@ -37,7 +39,7 @@
   </header>
 
   <main id="main">
-    <div class="dark">
+    <div class="dark" id="intro" data-chapter>
       <section class="hero shell" aria-labelledby="hero-title">
         <div class="hero-copy" data-reveal>
           <p class="eyebrow"><span></span> 开源 MCP 插件</p>
@@ -60,38 +62,66 @@
 
     </div>
 
-    <section class="platforms" id="compatibility" aria-labelledby="platforms-title">
+    <section class="platforms" id="compatibility" data-chapter aria-labelledby="platforms-title">
       <div class="shell">
         <div class="platform-heading" data-reveal>
           <div>
             <h2 id="platforms-title">支持平台</h2>
-            <p>在 AI 助手里安装 Agent Bridge，通过 MCP 调用已配置的 Worker。</p>
+            <p>宿主加载 MCP 插件，负责派发和验收。Worker 执行任务，需要对应的运行适配器。</p>
           </div>
           <a class="platform-install" href="#start">查看安装步骤 <span aria-hidden="true">→</span></a>
         </div>
-        <div class="platform-grid" data-reveal>
-          <article class="platform-card">
-            <span class="platform-role">HOST</span>
-            <h3>可安装的宿主</h3>
-            <p>当前会话负责分派任务、选择模型和独立验收。</p>
-            <ul aria-label="支持的宿主">
-              <li>Codex</li><li>Claude Code</li><li>Z Code</li><li>Hermes</li><li>Antigravity</li>
-            </ul>
-          </article>
-          <div class="platform-connector" aria-hidden="true"><span>MCP</span></div>
-          <article class="platform-card">
-            <span class="platform-role">WORKER</span>
-            <h3>可派发的执行端</h3>
-            <p>按任务约定执行调研、实现或评审，再返回产物。</p>
-            <ul aria-label="支持的执行端">
-              <li>Codex</li><li>Claude Code</li><li>Z Code</li><li>Hermes</li><li>DeepSeek Harness</li>
-            </ul>
-          </article>
+        <div class="platform-comparison" data-reveal>
+          <table aria-labelledby="platforms-title">
+            <thead>
+              <tr>
+                <th scope="col">平台</th>
+                <th scope="col"><span>可安装</span>宿主</th>
+                <th scope="col"><span>可派发</span>执行端</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Codex</th>
+                <td><span class="platform-status is-supported">支持</span></td>
+                <td><span class="platform-status is-supported">支持</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Claude Code</th>
+                <td><span class="platform-status is-supported">支持</span></td>
+                <td><span class="platform-status is-supported">支持</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Z Code</th>
+                <td><span class="platform-status is-supported">支持</span></td>
+                <td><span class="platform-status is-supported">支持</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Hermes</th>
+                <td><span class="platform-status is-supported">支持</span></td>
+                <td><span class="platform-status is-supported">支持</span></td>
+              </tr>
+              <tr class="platform-one-role">
+                <th scope="row">Antigravity</th>
+                <td><span class="platform-status is-supported">支持</span></td>
+                <td><span class="platform-status">未接入</span></td>
+              </tr>
+              <tr class="platform-one-role">
+                <th scope="row">DeepSeek Harness</th>
+                <td><span class="platform-status">未接入</span></td>
+                <td><span class="platform-status is-supported">支持</span></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="platform-notes">
+            <p><strong>Antigravity</strong> 可在会话内加载 Bridge MCP，执行端适配器尚未接入。</p>
+            <p><strong>DeepSeek Harness</strong> 通过无头 CLI 接收任务，宿主插件尚未接入。</p>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="workflow" id="workflow" aria-labelledby="workflow-title">
+    <section class="workflow" id="workflow" data-chapter aria-labelledby="workflow-title">
       <div class="shell">
         <div class="section-heading" data-reveal>
           <h2 id="workflow-title">从派发到验收</h2>
@@ -164,7 +194,7 @@
       </div>
     </section>
 
-    <section class="loop-preview dark" id="agent-loop" aria-labelledby="loop-preview-title">
+    <section class="loop-preview dark" id="agent-loop" data-chapter aria-labelledby="loop-preview-title">
       <div class="shell loop-preview-grid">
         <div class="loop-preview-copy" data-reveal>
           <p class="eyebrow"><span></span> 多轮任务</p>
@@ -189,7 +219,7 @@
       </div>
     </section>
 
-    <section class="quick-start dark" id="start" aria-labelledby="start-title">
+    <section class="quick-start dark" id="start" data-chapter aria-labelledby="start-title">
       <div class="shell quick-grid" data-reveal>
         <div>
           <h2 id="start-title">快速开始</h2>

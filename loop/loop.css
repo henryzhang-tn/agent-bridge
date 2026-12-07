@@ -102,16 +102,12 @@
 .recovery-grid p { margin: 9px 0 17px; color: var(--muted-light); font-size: 14px; line-height: 1.7; }
 .recovery-grid code { color: var(--accent); }
 
-.diagram-gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
 .diagram-card { min-width: 0; border: 1px solid var(--line-light); border-radius: 9px; background: var(--warm-white); }
 .diagram-image { display: block; position: relative; padding: clamp(8px, 1.25vw, 16px); border-radius: 9px 9px 0 0; background: #fff; overflow: hidden; }
 .diagram-image img { display: block; width: 100%; height: auto; transition: scale .3s ease; }
 .diagram-image:hover img { scale: 1.018; }
 .diagram-open { display: flex; justify-content: center; gap: 6px; margin-top: 9px; padding: 7px 10px; border-radius: 4px; background: #f3e9de; color: #793114; font-size: 13px; font-weight: 680; }
 .diagram-image:hover .diagram-open { background: #f6dbca; }
-.diagram-card figcaption { border-top: 1px solid var(--line-light); padding: 13px 16px; }
-.diagram-card h3 { font-size: 17px; line-height: 1.4; }
-.diagram-card p { color: var(--muted-ink); font-size: 13px; margin-top: 5px; }
 
 .diagram-dialog { width: min(1130px, calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 24px); padding: 0; border: 1px solid #614b3b; border-radius: 10px; overflow: hidden; background: #fff; color: var(--ink); box-shadow: 0 22px 70px #0007; }
 .diagram-dialog::backdrop { background: #17120fbd; }
@@ -143,7 +139,7 @@ body:has(.diagram-dialog[open]) { overflow: hidden; }
 @media (max-width: 680px) {
   .loop-navigation { grid-template-columns: 1fr 1fr; }
   .loop-local-nav { display: flex; }
-  .loop-hero-grid, .loop-section-heading, .serial-chart, .recovery-grid, .diagram-gallery, .loop-start .quick-grid { grid-template-columns: 1fr; }
+  .loop-hero-grid, .loop-section-heading, .serial-chart, .recovery-grid, .loop-start .quick-grid { grid-template-columns: 1fr; }
   .loop-hero-grid { padding-block: 41px 26px; }
   .loop-hero h1 { font-size: clamp(55px, 13vw, 86px); }
   .loop-hero .hero-actions { margin-top: 19px; }

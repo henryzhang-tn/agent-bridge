@@ -1,0 +1,162 @@
+:root {
+  --chapter-header: 72px;
+  --chapter-footer: 78px;
+  --chapter-height: calc(100vh - var(--chapter-header));
+  --chapter-gutter: clamp(24px, 4vh, 62px);
+  --diagram-font: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  scroll-padding-block-start: var(--chapter-header);
+  scroll-snap-type: y mandatory;
+}
+
+@supports (height: 100dvh) {
+  :root { --chapter-height: calc(100dvh - var(--chapter-header)); }
+}
+
+.site-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  block-size: var(--chapter-header);
+  background: var(--night);
+}
+
+.site-header .navigation { min-block-size: 100%; }
+.skip-link { z-index: 3; }
+
+[data-chapter] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  min-block-size: var(--chapter-height);
+  padding-block: var(--chapter-gutter);
+  scroll-margin-block-start: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+[data-chapter] > .hero,
+[data-chapter] > .loop-hero-grid { padding-block: 0; }
+
+[data-chapter]:has(> .loop-local-nav) { row-gap: var(--chapter-gutter); }
+
+[data-chapter]:last-child {
+  min-block-size: calc(var(--chapter-height) - var(--chapter-footer));
+}
+
+.site-footer { scroll-snap-align: end; }
+
+.loop-preview-diagram,
+.mode-board,
+.mode-board code,
+.diagram-copy,
+.diagram-dialog {
+  font-family: var(--diagram-font);
+}
+
+.diagram-chapter-parallel {
+  color: var(--ink);
+  background: #fbf7ef;
+  border-block-start: 1px solid var(--line-light);
+}
+
+.diagram-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 295px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 62px);
+}
+
+.diagram-layout .diagram-card { width: 100%; max-width: 970px; justify-self: center; }
+.diagram-copy h2 { margin-block: 10px; font-size: clamp(29px, 3.2vw, 47px); line-height: 1.2; letter-spacing: -.055em; text-wrap: pretty; }
+.diagram-copy p:not(.diagram-kicker) { color: var(--muted-ink); font-size: 15px; }
+.diagram-kicker { color: var(--accent-ink); font-weight: 650; font-size: 13px; }
+.diagram-step-link { display: inline-flex; align-items: center; gap: 10px; margin-top: 19px; padding-block: 5px; color: var(--accent-ink); font-size: 14px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.diagram-layout .diagram-image img { object-fit: contain; }
+.diagram-layout .diagram-image { border-radius: inherit; }
+html:has(.diagram-dialog[open]) { overflow: hidden; }
+
+@media (min-width: 901px) {
+  .diagram-layout .diagram-image img {
+    max-block-size: calc(var(--chapter-height) - 2 * var(--chapter-gutter) - 100px);
+  }
+}
+
+@media (min-width: 1000px) {
+  .parallel-chart {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 2fr);
+    gap: 24px;
+    align-items: center;
+  }
+
+  .parallel-entry { min-width: 0; width: 100%; }
+  .chart-branches { grid-template-columns: 1fr; grid-auto-rows: 1fr; gap: 12px; }
+  .parallel-exit { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .chart-branches::before,
+  .chart-branches::after {
+    inset: 25% auto 25% -12px;
+    width: 12px;
+    height: auto;
+    border: 1px solid var(--loop-line);
+    border-right: 0;
+  }
+  .chart-branches::after { inset-inline: auto -12px; border: 1px solid var(--loop-line); border-left: 0; }
+
+  .parallel-entry::after,
+  .parallel-exit::before {
+    inset: 50% auto auto 100%;
+    width: 13px;
+    height: 0;
+    border: 0;
+    border-top: 1px solid var(--loop-line);
+  }
+  .parallel-exit::before { inset-inline-start: -12px; }
+  .parallel-exit .chart-node:first-child::after {
+    inset: 50% -15px auto auto;
+    translate: 0 -50%;
+    rotate: none;
+  }
+}
+
+@media (min-width: 901px) and (max-height: 1050px) {
+  .loop-section-heading { margin-bottom: 20px; }
+  .mode-panel { padding: 20px clamp(16px, 2.4vw, 34px); }
+  .chart-heading { margin-bottom: 14px; }
+  .chart-node { padding-block: 9px; }
+  .chart-node p { margin: 3px 0 6px; }
+  .chart-feedback { margin-top: 12px; padding-block: 8px; }
+}
+
+@media (min-width: 1000px) and (max-height: 820px) {
+  #modes { --chapter-gutter: 17px; }
+  #modes .loop-section-heading { margin-bottom: 13px; }
+  #modes .loop-section-heading h2 { font-size: clamp(32px, 3.1vw, 46px); }
+  .mode-picker { padding-block: 7px; }
+  .mode-picker button { min-height: 39px; }
+  .mode-panel { padding-block: 13px; }
+  .chart-heading { margin-bottom: 10px; }
+  .chart-heading h3 { font-size: 24px; }
+  .chart-heading p { margin-top: 3px; }
+  .chart-node { padding-block: 8px; line-height: 1.4; }
+  .chart-node p { line-height: 1.42; }
+  .chart-feedback { margin-top: 9px; padding-block: 7px; }
+  .chart-note { margin-top: 7px; }
+}
+
+@media (max-width: 900px) {
+  .diagram-layout { grid-template-columns: 1fr; }
+  .diagram-layout .diagram-card { max-width: 740px; }
+}
+
+@media (max-width: 680px) {
+  :root {
+    --chapter-header: 60px;
+    --chapter-footer: 68px;
+    --chapter-gutter: clamp(26px, 5vh, 48px);
+  }
+
+  [data-chapter]:has(> .loop-local-nav) { row-gap: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { scroll-behavior: auto; }
+}

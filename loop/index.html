@@ -16,7 +16,9 @@
   <link rel="stylesheet" href="../styles.css">
   <link rel="stylesheet" href="../motion.css">
   <link rel="stylesheet" href="./loop.css">
+  <link rel="stylesheet" href="../chapters.css">
   <script src="../motion.js" defer></script>
+  <script src="../chapters.js" defer></script>
   <script src="../main.js" defer></script>
   <script src="./loop.js" defer></script>
 </head>
@@ -36,7 +38,7 @@
   </header>
 
   <main id="main">
-    <section class="loop-hero dark" aria-labelledby="loop-title">
+    <section class="loop-hero dark" id="intro" data-chapter aria-labelledby="loop-title">
       <div class="shell loop-hero-grid">
         <div data-reveal>
           <a class="loop-back" href="../"><span aria-hidden="true">←</span> 返回介绍页</a>
@@ -69,7 +71,7 @@
       </nav>
     </section>
 
-    <section class="loop-section paper" id="modes" aria-labelledby="modes-title">
+    <section class="loop-section paper" id="modes" data-chapter aria-labelledby="modes-title">
       <div class="shell">
         <div class="loop-section-heading" data-reveal>
           <h2 id="modes-title">串行推进，或并行分工</h2>
@@ -161,7 +163,7 @@
       </div>
     </section>
 
-    <section class="loop-section delegation" id="delegation" aria-labelledby="delegation-title">
+    <section class="loop-section delegation" id="delegation" data-chapter aria-labelledby="delegation-title">
       <div class="shell">
         <div class="loop-section-heading" data-reveal>
           <h2 id="delegation-title">决定谁来设计、实现和返修</h2>
@@ -193,7 +195,7 @@
       </div>
     </section>
 
-    <section class="loop-section loop-recovery dark" id="recovery" aria-labelledby="recovery-title">
+    <section class="loop-section loop-recovery dark" id="recovery" data-chapter aria-labelledby="recovery-title">
       <div class="shell">
         <div class="loop-section-heading" data-reveal>
           <h2 id="recovery-title">遇到返修、阻塞或中断</h2>
@@ -219,32 +221,41 @@
       </div>
     </section>
 
-    <section class="loop-section paper" id="diagrams" aria-labelledby="diagrams-title">
-      <div class="shell">
-        <div class="loop-section-heading" data-reveal>
-          <h2 id="diagrams-title">完整流程图</h2>
-          <p>两张图来自项目文档，分别展示设计审核与返修的分支，以及多执行端如何分开工作并汇合。</p>
+    <section class="loop-section paper diagram-chapter" id="diagrams" data-chapter aria-labelledby="diagrams-title">
+      <div class="shell diagram-layout">
+        <div class="diagram-copy" data-reveal>
+          <p class="diagram-kicker">设计与返修流程图</p>
+          <h2 id="diagrams-title">先定分工，再推进目标</h2>
+          <p>顺着图看四档分工如何进入执行，哪些方案需要宿主审批，以及验收失败后回到哪一步。</p>
+          <a class="diagram-step-link" href="#parallel-diagram">看并行流程图 <span aria-hidden="true">↓</span></a>
         </div>
-        <div class="diagram-gallery" data-reveal>
-          <figure class="diagram-card">
-            <a class="diagram-image" href="../assets/diagrams/agent-loop-flow.png" data-diagram-title="下放强度、设计审核与返修">
-              <img src="../assets/diagrams/agent-loop-flow.png" width="2800" height="2240" loading="lazy" decoding="async" alt="目标按下放强度分流，high 和 max 先审核只读设计，执行后检查产物，失败项返回返修，最终按整体标准验收。">
-              <span class="diagram-open">查看大图 <span aria-hidden="true">↗</span></span>
-            </a>
-            <figcaption><h3>下放强度、设计审核与返修</h3><p>看哪些路径需要方案审批，以及验收失败时回到哪一步。</p></figcaption>
-          </figure>
-          <figure class="diagram-card">
-            <a class="diagram-image" href="../assets/diagrams/parallel-tasks-flow.png" data-diagram-title="并行分工、验收与集成">
-              <img src="../assets/diagrams/parallel-tasks-flow.png" width="2800" height="2260" loading="lazy" decoding="async" alt="调度池分派宿主和两个 Worker 工作区，各自产物经过独立验收后串行集成，再完成整体检查。">
-              <span class="diagram-open">查看大图 <span aria-hidden="true">↗</span></span>
-            </a>
-            <figcaption><h3>并行分工、验收与集成</h3><p>看宿主和 Worker 的工作区如何分开，以及产物如何逐项集成。</p></figcaption>
-          </figure>
-        </div>
+        <figure class="diagram-card" data-reveal>
+          <a class="diagram-image" href="../assets/diagrams/agent-loop-flow.png" data-diagram-title="下放强度、设计审核与返修">
+            <img src="../assets/diagrams/agent-loop-flow.png" width="2800" height="2240" loading="lazy" decoding="async" alt="目标按下放强度分流，high 和 max 先审核只读设计，执行后检查产物，失败项返回返修，最终按整体标准验收。">
+            <span class="diagram-open">查看大图 <span aria-hidden="true">↗</span></span>
+          </a>
+        </figure>
       </div>
     </section>
 
-    <section class="loop-section loop-start dark" id="loop-start" aria-labelledby="loop-start-title">
+    <section class="loop-section diagram-chapter diagram-chapter-parallel" id="parallel-diagram" data-chapter aria-labelledby="parallel-diagram-title">
+      <div class="shell diagram-layout">
+        <div class="diagram-copy" data-reveal>
+          <p class="diagram-kicker">并行分工流程图</p>
+          <h2 id="parallel-diagram-title">各自执行，逐项集成</h2>
+          <p>宿主和 Worker 在各自的工作区完成任务。产物通过独立验收后，再依次集成回原项目。</p>
+          <a class="diagram-step-link" href="#diagrams">看设计与返修流程图 <span aria-hidden="true">↑</span></a>
+        </div>
+        <figure class="diagram-card" data-reveal>
+          <a class="diagram-image" href="../assets/diagrams/parallel-tasks-flow.png" data-diagram-title="并行分工、验收与集成">
+            <img src="../assets/diagrams/parallel-tasks-flow.png" width="2800" height="2260" loading="lazy" decoding="async" alt="调度池分派宿主和两个 Worker 工作区，各自产物经过独立验收后串行集成，再完成整体检查。">
+            <span class="diagram-open">查看大图 <span aria-hidden="true">↗</span></span>
+          </a>
+        </figure>
+      </div>
+    </section>
+
+    <section class="loop-section loop-start dark" id="loop-start" data-chapter aria-labelledby="loop-start-title">
       <div class="shell quick-grid" data-reveal>
         <div>
           <h2 id="loop-start-title">创建目标，开始协作</h2>
