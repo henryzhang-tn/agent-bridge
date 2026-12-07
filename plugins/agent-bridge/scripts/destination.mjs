@@ -8,6 +8,7 @@ import { configuredClaude, claudeAuthentication } from './claude-config.mjs';
 import { entryFor } from './workers.mjs';
 import { readCodexConfiguration, routingFromConfig } from './codex-config.mjs';
 import { configuredDeepSeek } from './deepseek-config.mjs';
+import { antigravityCatalog, antigravityError, validateAntigravityModel } from './antigravity-runtime.mjs';
 
 export const HOSTS = ['codex', 'claude', 'zcode', 'hermes', 'antigravity', 'generic'];
 export function hostName() {
@@ -22,6 +23,18 @@ export function endpoint(value) {
   if (url.username || url.password || url.search || url.hash) throw new Error('Credential-bearing inference URLs are unsupported');
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) throw new Error('Remote inference requires HTTPS');
   return url.href.replace(/\/$/, '');
+}
+
+export function configuredAntigravity(env = process.env) {
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  const mode = env.ANTIGRAVITY_AUTH_MODE || (apiKey || env.GOOGLE_GEMINI_BASE_URL ? 'api-key' : 'google-account');
+  if (mode === 'google-account') return { provider: 'google-account', authMode: mode };
+  if (mode !== 'api-key') throw antigravityError('AntigravityAuthModeInvalid', 'configuration');
+  if (!apiKey) throw antigravityError('AntigravityApiKeyMissing', 'configuration');
+  let base;
+  try { base = endpoint(env.GOOGLE_GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com'); }
+  catch { throw antigravityError('AntigravityApiEndpointInvalid', 'configuration'); }
+  return { provider: 'gemini', endpoint: base, authMode: mode, apiKey };
 }
 
 export function zcodeDestination(provider, env) {
@@ -55,7 +68,7 @@ export async function codexDestination(provider, env = process.env, project = pr
   return { provider: route.provider, endpoint: endpoint(route.base), authMode: route.authMode };
 }
 
-export async function destinationFor(worker, provider, env = process.env, project = process.cwd()) {
+export async function destinationFor(worker, provider, env = process.env, project = process.cwd(), selection) {
   let result;
   if (worker === 'claude') {
     let config;
@@ -67,6 +80,16 @@ export async function destinationFor(worker, provider, env = process.env, projec
   } else if (worker === 'deepseek') {
     const config = await configuredDeepSeek(env, project);
     result = { provider: config.provider, endpoint: endpoint(config.base) };
+  } else if (worker === 'antigravity') {
+    const config = configuredAntigravity(env);
+    if (config.provider !== provider) throw antigravityError('AntigravityDestinationChanged', 'prepare');
+    if (config.authMode === 'google-account') {
+      const catalog = await antigravityCatalog(entryFor(worker), config);
+      if (selection) validateAntigravityModel(catalog, selection, 'prepare');
+      result = catalog.destination;
+    } else {
+      result = { provider, endpoint: config.endpoint, authMode: config.authMode };
+    }
   } else if (worker === 'hermes') {
     const adapter = new URL('./hermes-adapter.py', import.meta.url);
     let stdout;

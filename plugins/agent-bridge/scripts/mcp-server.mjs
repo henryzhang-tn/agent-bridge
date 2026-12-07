@@ -22,7 +22,7 @@ const exec = promisify(execFile);
 const text = (description, maxLength = 500) => ({ type: 'string', minLength: 1, maxLength, description });
 const project = text('Absolute path to the authorized local project directory.', 4096);
 const job = text('Absolute job path returned by dispatch_task.', 4096);
-const worker = { type: 'string', enum: WORKERS, description: 'Execution agent chosen by the dispatcher. claude uses local Claude Code; codex uses the local Codex CLI app-server; deepseek uses DeepSeek Harness headless CLI; each reuses its own configured inference provider.' };
+const worker = { type: 'string', enum: WORKERS, description: 'Execution agent chosen by the dispatcher. Claude uses local Claude Code, Codex uses its CLI app-server, and DeepSeek uses its Harness CLI. Antigravity uses agy with either native Google account text-only review or the isolated Gemini API profile.' };
 const schema = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
 const annotations = (readOnlyHint, openWorldHint = false) => ({ readOnlyHint, destructiveHint: false, openWorldHint });
 const selection = {
@@ -32,7 +32,7 @@ const selection = {
   effort: text('Supported reasoning level selected by the host agent.', 80),
   selection_reason: text('Brief operational reason for this selection; no chain of thought.'),
   read_scope: { type: 'array', maxItems: 50, items: text('Existing relative project file or directory; use . for project-wide access.', 4096), description: 'Declared source read scope. Empty means no source reads. Project instructions/task metadata remain readable. This is not OS isolation.' },
-  mode: { type: 'string', enum: ['plan', 'edit'], description: 'plan exposes file read/search; edit permits edits and scoped commands for Z Code/Hermes/Codex. Claude and DeepSeek commands/tests stay with the host. Both modes can send source to the inference provider.' },
+  mode: { type: 'string', enum: ['plan', 'edit'], description: 'plan exposes file read/search; edit permits edits and scoped commands for Z Code/Hermes/Codex. Claude, DeepSeek and Antigravity commands/tests stay with the host. Both modes can send source to the inference provider.' },
   timeout_seconds: { type: 'integer', minimum: 1, maximum: 2592000, description: 'Optional explicit task runtime budget in seconds; it is enforced and may exceed one hour. Omit it for no total-time deadline: long tasks are never killed on elapsed wall-clock alone.' },
 };
 const requiredSelection = ['worker', 'project', 'task', 'provider', 'model', 'effort', 'selection_reason', 'read_scope', 'mode'];
@@ -50,7 +50,7 @@ export const tools = [
     remaining_percent: { type: 'number', minimum: 0, maximum: 100, description: 'Fresh minimum remaining percentage across every applicable limiting window for the same worker account; never choose only a non-exhausted window.' },
     evidence: text('Official reset result and subsequent fresh usage check, including same-account verification. Never include tokens or credentials.', 4000),
   }, ['job', 'reset_id', 'user_confirmed', 'confirmation', 'outcome', 'evidence']), annotations: annotations(false) },
-  { name: 'prepare_dispatch', description: 'Resolve the selected worker destination from local configuration and bind the task, host, runtime, scope and selection to a 30-minute preparation reference. Sends no inference prompt or catalog request. Returns actual endpoint and task scope for host authorization review. Reference is not user approval. Expiry only blocks new dispatch; it never terminates running work. Re-preparing an unchanged destination/scope does not require re-asking already-sufficient direct authorization.', inputSchema: schema(selection, requiredSelection), annotations: annotations(false) },
+  { name: 'prepare_dispatch', description: 'Resolve the selected worker destination from local configuration and bind the task, host, runtime, scope and selection to a 30-minute preparation reference. Sends no inference prompt. Antigravity Google account preflight checks the official CLI catalog to confirm its native route. Returns actual endpoint and task scope for host authorization review. Reference is not user approval. Expiry only blocks new dispatch; it never terminates running work. Re-preparing an unchanged destination/scope does not require re-asking already-sufficient direct authorization.', inputSchema: schema(selection, requiredSelection), annotations: annotations(false) },
   { name: 'dispatch_task', description: 'After prepare_dispatch and direct user authorization for its actual destination and scope, execute the unchanged selection. Supply prepared_ref and its endpoint. Destination changes fail before inference. No defaults, silent fallback, recursive workers or automatic approval. One lock per project. Without an explicit timeout_seconds there is no total-time deadline. Returns an async job requiring host acceptance. Monetary budgets are not accepted: token/usage counters are not money or quota.', inputSchema: schema({
     ...selection,
     prepared_ref: { ...text('Reference from prepare_dispatch. This is parameter binding, not proof of approval.', 32), pattern: '^[a-f0-9]{32}$' },
@@ -93,6 +93,7 @@ async function run(args) {
     // A normal CLI rejection is distinguishable from a timeout or a lost transport reply.
     failure.bridgeCommandExited = typeof error === 'string' && Number.isInteger(e.code) && e.code !== 0 && !e.killed && !e.signal;
     if (details) failure.failure = details;
+    if (typeof details?.code === 'string' && details.code.startsWith('Antigravity')) failure.publicDiagnostic = details;
     throw failure;
   }
 }
@@ -197,6 +198,10 @@ async function handle(message) {
       const result = await callTool(message.params?.name, message.params?.arguments || {});
       return reply({ content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: false });
     } catch (e) {
+      if (e.publicDiagnostic) {
+        const diagnostic = { error: e.message, failure: e.publicDiagnostic };
+        return reply({ content: [{ type: 'text', text: JSON.stringify(diagnostic) }], structuredContent: diagnostic, isError: true });
+      }
       return reply({ content: [{ type: 'text', text: e.message }], isError: true });
     }
   }

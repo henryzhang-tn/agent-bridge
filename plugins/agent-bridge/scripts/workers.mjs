@@ -2,9 +2,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const WORKERS = ['zcode', 'claude', 'codex', 'hermes', 'deepseek'];
+export const WORKERS = ['zcode', 'claude', 'codex', 'hermes', 'deepseek', 'antigravity'];
 export function entryFor(worker) {
   if (worker === 'zcode') return process.env.ZCODE_WORKER_ENTRY || '/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs';
+  if (worker === 'antigravity') {
+    if (process.env.ANTIGRAVITY_WORKER_ENTRY) return process.env.ANTIGRAVITY_WORKER_ENTRY;
+    const candidates = (process.env.PATH || '').split(path.delimiter).filter(Boolean).map(p => path.join(p, 'agy'));
+    candidates.push(path.join(os.homedir(), '.local/bin/agy'));
+    return candidates.find(p => fs.existsSync(p)) || candidates.at(-1);
+  }
   if (worker === 'deepseek') {
     if (process.env.DEEPSEEK_WORKER_ENTRY) return process.env.DEEPSEEK_WORKER_ENTRY;
     const candidates = (process.env.PATH || '').split(path.delimiter).map(p => path.join(p, 'dsh'));
@@ -35,7 +41,9 @@ export function workers() {
     return { worker, installed: !!entry && fs.existsSync(entry), entry,
       runtime: { zcode: 'Z Code app-server', claude: 'Claude Code headless CLI with configured third-party inference',
         codex: 'Codex CLI app-server with its configured model provider', hermes: 'Installed Hermes AIAgent runtime in an isolated job profile',
-        deepseek: 'DeepSeek Harness headless CLI in an isolated job profile' }[worker],
-      modes: ['plan', 'edit'] };
+        deepseek: 'DeepSeek Harness headless CLI in an isolated job profile',
+        antigravity: 'Google Antigravity CLI with native Google account or isolated Gemini API' }[worker],
+      modes: ['plan', 'edit'],
+      ...(worker === 'antigravity' ? { authModes: { 'google-account': ['plan'], 'api-key': ['plan', 'edit'] } } : {}) };
   });
 }

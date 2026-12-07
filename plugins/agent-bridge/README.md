@@ -22,7 +22,7 @@
 | `../../scripts/build-packages.mjs` | 从根 `plugin.json` 生成各宿主清单与 MCP 配置 |
 | `../../scripts/host-config.mjs` | 打印手动接入配置，不修改宿主设置 |
 
-`AGENT_BRIDGE_HOST` 支持 `codex / claude / zcode / hermes / antigravity / generic`，未配置时为 `generic`；客户端名称不作为授权证据。可用 `AGENT_BRIDGE_NODE_PATH` 指定 Node 路径。worker 路径可用 `ZCODE_WORKER_ENTRY`、`CLAUDE_WORKER_ENTRY`、`CODEX_WORKER_ENTRY`（及 `CODEX_HOME`）、`HERMES_WORKER_PYTHON`、`DEEPSEEK_WORKER_ENTRY` 配置。
+`AGENT_BRIDGE_HOST` 支持 `codex / claude / zcode / hermes / antigravity / generic`，未配置时为 `generic`；客户端名称不作为授权证据。可用 `AGENT_BRIDGE_NODE_PATH` 指定 Node 路径。worker 路径可用 `ZCODE_WORKER_ENTRY`、`CLAUDE_WORKER_ENTRY`、`CODEX_WORKER_ENTRY`（及 `CODEX_HOME`）、`HERMES_WORKER_PYTHON`、`DEEPSEEK_WORKER_ENTRY`、`ANTIGRAVITY_WORKER_ENTRY` 配置。
 
 ## 运行数据目录
 
@@ -39,6 +39,7 @@
 | `codex` | Codex CLI app-server | 生效配置的默认 provider 与登录类型 | 线程 `thread/resume` |
 | `hermes` | Hermes AIAgent 隔离 profile | 既有 zai 配置 | 无（检查点续接） |
 | `deepseek` | 官方 DeepSeek Harness headless CLI | 原生 profile 的账号或 API 路由 | 独立运行目录中的 `--session-id` 会话 |
+| `antigravity` | Google Antigravity CLI 无头模式 | Google 账号或独立 Gemini API | 新会话，可附上一轮摘要 |
 
 Codex 通过本地 app-server 的 `config/read` 与 `account/read` 解析项目生效配置，只派发当前默认 provider。支持自定义 `model_providers.<id>.base_url`、内置 ChatGPT 登录与 API Key 路由；无法确定目的地时预检明确失败。只读取登录类型，不读取或保存认证凭据。启动时核对 `thread/start` / `thread/resume` 返回的 provider/model 与派发一致；沙箱按模式取 `read-only` / `workspace-write`，审批策略为 `on-request`，审批请求返回适配器并拒绝、作为阻塞上报，绝不自动批准。worker 禁用子 agent、Hooks、插件、MCP 和 Apps。
 
@@ -69,6 +70,15 @@ Z Code 3.16.2 的 Coding Plan API Key 路径已通过真实最小任务验证，
 ```
 
 JSON 中的模型与能力必须来自已核实的运行时配置，不表示账号权限；不要内联 Key/token。账号路由额外保留 `credentialPath`、`platformOrigin` 和 `inferenceOrigin`，不得为了运行成功切换计费来源。集成测试使用本机真实 Harness 和本地模拟 API，覆盖权限、模型/推理参数及原生续接；线上账号推理需按具体目的地与任务范围授权。
+
+### Antigravity
+
+安装 Google 官方 **agy** CLI。Bridge 依次查找 `ANTIGRAVITY_WORKER_ENTRY`、PATH 和 `~/.local/bin/agy`。`list_models` 选择一条配置路径，失败时返回诊断。
+
+- **Google 账号**。未配置 Gemini API 时使用此路径，也可显式设置 `ANTIGRAVITY_AUTH_MODE=google-account`。macOS 上由 `agy` 使用本机的官方登录。若需要登录，先在正常终端运行 `agy`，完成登录后再刷新模型目录。派发用 `provider=google-account`、`mode=plan`、`read_scope=[]`，把文字放进任务卡。Bridge 使用空目录运行，隔离用户和项目扩展，拒绝工具操作，并给当次会话关闭 AI Credits 超额消耗。预检从官方 CLI 的模型目录请求取得 Google 服务地址，提交和 worker 启动时复查，收到结果后核对推理路由。
+- **独立 Gemini API**。已有 `GEMINI_API_KEY` 或 `GOOGLE_GEMINI_BASE_URL` 时保留旧配置，也可显式设置 `ANTIGRAVITY_AUTH_MODE=api-key`。该路径需要宿主环境提供 `GEMINI_API_KEY`，默认端点为 `https://generativelanguage.googleapis.com`，用 `provider=gemini` 派发。运行时使用临时配置与独立额度。项目可用于 `plan` 或 `edit`，遇到自动加载 hooks、MCP 或插件的工作区时拒绝执行。命令和测试由宿主执行。
+
+模型和推理档位从 CLI 读取，并可在结果里核对 CLI 收到的模型 ID。目录只说明可选项，服务端权限由实际推理确认。Bridge 续接会启动新会话。做多轮文字评审时，宿主把必要的上轮摘要和待复核的问题放进下一轮任务卡。
 
 ## 调用约定
 
