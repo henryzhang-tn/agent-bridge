@@ -1,5 +1,38 @@
+#intro {
+  background: radial-gradient(ellipse at 80% 12%, #332419, transparent 56%), var(--night);
+}
+
+.collaboration-benefits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-block: 0;
+  border-top: 1px solid var(--line-dark);
+  padding-block: 21px 29px;
+  gap: clamp(18px, 3.6vw, 50px);
+}
+
+.collaboration-benefits dt { color: var(--light); font-weight: 700; }
+.collaboration-benefits dd { margin: 5px 0 0; color: var(--muted-light); font-size: 15px; }
+
+.collaboration { padding-block: var(--section-space); background: #fffcf7; border-bottom: 1px solid var(--line-light); }
+.collaboration-options { border-block-start: 1px solid var(--line-light); }
+.collaboration-option {
+  display: grid;
+  grid-template-columns: .78fr 1.1fr 1fr;
+  gap: clamp(14px, 3vw, 40px);
+  align-items: baseline;
+  padding: 20px clamp(12px, 2vw, 24px);
+  border-block-end: 1px solid var(--line-light);
+}
+.collaboration-option h3 { font-size: 19px; }
+.collaboration-option p + p { color: var(--muted-ink); }
+.bridge-option { background: #f9efe4; }
+.bridge-option h3 { color: var(--accent-ink); }
+.collaboration-example { display: flex; gap: 13px; margin-top: 19px; max-width: 58em; color: var(--muted-ink); }
+.collaboration-example strong { flex: none; color: var(--ink); }
+
 .platforms {
-  padding-block: clamp(48px, 6.6vw, 92px);
+  padding-block: var(--section-space);
   background: #e9e1d4;
   border-bottom: 1px solid #d8cebf;
 }
@@ -124,7 +157,7 @@
 .platform-notes strong { color: var(--ink); }
 
 .loop-preview {
-  padding-block: clamp(60px, 7vw, 100px);
+  padding-block: var(--section-space);
   border-bottom: 1px solid #3d3025;
   background: radial-gradient(ellipse at 75% 0, #332419, transparent 68%), #1d1813;
 }
@@ -193,15 +226,9 @@
 }
 
 @media (max-width: 680px) {
-  .navigation {
-    grid-template-columns: 1fr auto auto;
-    gap: 10px;
-  }
-
-  .navigation nav { display: flex; }
-  .navigation nav a:not(.nav-loop) { display: none; }
-  .navigation nav .nav-loop { white-space: nowrap; }
-  .navigation .github-link { padding-inline: 9px; }
+  .collaboration-benefits { grid-template-columns: 1fr; gap: 15px; padding-block: 18px 23px; }
+  .collaboration-option { grid-template-columns: 1fr; gap: 5px; padding-block: 16px; }
+  .collaboration-example { display: grid; gap: 4px; }
 
   .platform-heading {
     align-items: start;

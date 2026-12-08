@@ -1,37 +1,25 @@
 @media (prefers-reduced-motion: no-preference) {
-  .reveal-in { animation: section-enter .58s cubic-bezier(.2, .65, .25, 1) both; }
-  .flow-panel:not([hidden]) { animation: panel-enter .29s ease-out both; }
-  .mode-panel.is-current { animation: panel-enter .33s ease-out both; }
-  .mode-panel.is-current .chart-node { animation: node-enter .46s cubic-bezier(.2, .65, .25, 1) both; }
-  .mode-panel.is-current .chart-node:nth-child(2) { animation-delay: 70ms; }
-  .mode-panel.is-current .chart-node:nth-child(3) { animation-delay: 125ms; }
-  .mode-panel.is-current .chart-node:nth-child(4) { animation-delay: 180ms; }
-  .mode-panel.is-current .chart-branches .chart-node { animation-delay: 100ms; }
-  .mode-panel.is-current .parallel-exit .chart-node { animation-delay: 185ms; }
-  .mode-panel.is-current .serial-chart .chart-node::after,
-  .mode-panel.is-current .chart-branches::before,
-  .mode-panel.is-current .chart-branches::after {
-    animation: connector-enter .60s ease-out both;
+  .flow-panel:not([hidden]), .mode-panel.is-current, .diagram-dialog[open] {
+    animation: panel-enter .25s ease-out both;
   }
-  .diagram-dialog[open] { animation: panel-enter .23s ease-out both; }
-}
 
-@keyframes section-enter {
-  from { opacity: .78; translate: 0 13px; }
-  to { opacity: 1; translate: 0 0; }
+  .mode-panel.is-current .parallel-entry,
+  .mode-panel.is-current .chart-branches .chart-node,
+  .mode-panel.is-current .parallel-exit .chart-node {
+    animation: stage-enter .28s ease-out both;
+  }
+
+  .mode-panel.is-current .chart-branches .chart-node { animation-delay: .13s; }
+  .mode-panel.is-current .parallel-exit .chart-node { animation-delay: .26s; }
+  .mode-panel.is-current .parallel-exit .chart-node-final { animation-delay: .39s; }
 }
 
 @keyframes panel-enter {
-  from { opacity: .35; translate: 0 7px; }
+  from { opacity: .85; translate: 0 4px; }
   to { opacity: 1; translate: 0 0; }
 }
 
-@keyframes node-enter {
-  from { opacity: .52; translate: 0 8px; }
+@keyframes stage-enter {
+  from { opacity: .7; translate: 0 5px; }
   to { opacity: 1; translate: 0 0; }
-}
-
-@keyframes connector-enter {
-  from { opacity: .12; }
-  to { opacity: 1; }
 }

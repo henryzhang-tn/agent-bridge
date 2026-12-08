@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Agent Bridge — 在当前 AI 助手里调度其他 Agent</title>
-  <meta name="description" content="Agent Bridge 是一个开源 MCP 插件。让 Codex、Claude Code、Z Code、Hermes 或 Antigravity 委派任务、跟踪执行并独立验收结果。">
+  <title>Agent Bridge — 跨工具的多 Agent 协作</title>
+  <meta name="description" content="用 Agent Bridge 在当前会话分派跨工具任务，保留进度、验收证据和返修记录。">
   <meta name="theme-color" content="#151411">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Agent Bridge">
-  <meta property="og:description" content="在当前 AI 助手里调度其他 Agent，从任务预检到独立验收。">
+  <meta property="og:description" content="在当前会话分派跨工具任务，保留进度、验收证据和返修记录。">
   <meta property="og:url" content="https://henryzhang-tn.github.io/agent-bridge/">
   <meta property="og:image" content="https://henryzhang-tn.github.io/agent-bridge/assets/bridge.jpg">
   <link rel="canonical" href="https://henryzhang-tn.github.io/agent-bridge/">
@@ -16,118 +16,80 @@
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./home.css">
   <link rel="stylesheet" href="./motion.css">
-  <link rel="stylesheet" href="./chapters.css">
   <script src="./main.js" defer></script>
-  <script src="./motion.js" defer></script>
-  <script src="./chapters.js" defer></script>
 </head>
 <body id="top">
   <a class="skip-link" href="#main">跳转到正文</a>
   <header class="site-header">
     <div class="shell navigation">
-      <a class="brand" href="#top" aria-label="Agent Bridge 首页">
+      <a class="brand" href="./" aria-label="Agent Bridge 首页">
         <span class="brand-mark" aria-hidden="true"><i></i></span>Agent Bridge
       </a>
-      <nav aria-label="页面导航">
-        <a href="#compatibility">支持平台</a>
-        <a href="#workflow">工作流程</a>
-        <a class="nav-loop" href="./loop/">Agent Loop</a>
-        <a href="#start">快速开始</a>
+      <nav aria-label="站点导航">
+        <a href="./" aria-current="page" data-home-nav>概览</a>
+        <a href="./loop/">协作流程</a>
+        <a href="./#start" data-start-nav>快速开始</a>
+        <a class="nav-doc" href="https://github.com/henryzhang-tn/agent-bridge#怎么使用">文档 <span aria-hidden="true">↗</span></a>
       </nav>
-      <a class="github-link" href="https://github.com/henryzhang-tn/agent-bridge">GitHub <span aria-hidden="true">↗</span></a>
     </div>
   </header>
 
   <main id="main">
-    <div class="dark" id="intro" data-chapter>
+    <div class="dark" id="intro">
       <section class="hero shell" aria-labelledby="hero-title">
-        <div class="hero-copy" data-reveal>
-          <p class="eyebrow"><span></span> 开源 MCP 插件</p>
-          <h1 id="hero-title">在当前 AI 助手里，<br><strong>调度其他 Agent</strong></h1>
-          <p class="hero-summary">把实现、调研或评审交给合适的 Worker。由当前会话选择模型、确认任务范围、跟踪执行，并验收结果。</p>
+        <div class="hero-copy">
+          <p class="eyebrow" lang="en"><span></span> Multi-agent collaboration</p>
+          <h1 id="hero-title">跨工具的<br><strong>多 Agent 协作</strong></h1>
+          <p class="hero-summary">跨工具协作时，进度和验收记录容易分散。Agent Bridge 是开源 MCP 插件，宿主可在同一会话派发、跟踪和验收任务。</p>
           <div class="hero-actions">
             <a class="button button-primary" href="#start">快速开始 <span aria-hidden="true">↓</span></a>
-            <a class="button button-secondary" href="#workflow">看一遍流程 <span aria-hidden="true">→</span></a>
+            <a class="button button-secondary" href="./loop/">了解协作流程 <span aria-hidden="true">→</span></a>
           </div>
         </div>
-        <figure class="hero-figure" data-reveal>
+        <figure class="hero-figure">
           <img src="./assets/bridge.jpg" width="1320" height="990" fetchpriority="high" alt="">
-          <figcaption>
-            <span>当前宿主</span><span class="diagram-arrow" aria-hidden="true">→</span>
-            <span>MCP</span><span class="diagram-arrow" aria-hidden="true">→</span>
-            <span>Worker</span>
-          </figcaption>
         </figure>
       </section>
-
+      <dl class="shell collaboration-benefits">
+        <div><dt>按阶段分工</dt><dd>为设计、实现和评审分别选择合适的平台和模型。</dd></div>
+        <div><dt>委派独立任务</dt><dd>当前 Agent 繁忙或平台额度、Token 预算受限时，经授权可将独立任务派给其他已配置且可用的 Agent。</dd></div>
+        <div><dt>交接任务上下文</dt><dd>宿主按需交接目标、范围、阶段产物或检查点、验收证据和返修反馈。</dd></div>
+      </dl>
     </div>
 
-    <section class="platforms" id="compatibility" data-chapter aria-labelledby="platforms-title">
+    <section class="collaboration" id="compare" aria-labelledby="comparison-title">
       <div class="shell">
-        <div class="platform-heading" data-reveal>
-          <div>
-            <h2 id="platforms-title">支持平台</h2>
-            <p>宿主加载 MCP 插件，负责派发和验收。Worker 执行任务，需要对应的运行适配器。</p>
-          </div>
-          <a class="platform-install" href="#start">查看安装步骤 <span aria-hidden="true">→</span></a>
+        <div class="section-heading">
+          <h2 id="comparison-title">协作方式对比</h2>
         </div>
-        <div class="platform-comparison" data-reveal>
-          <table aria-labelledby="platforms-title">
-            <thead>
-              <tr>
-                <th scope="col">平台</th>
-                <th scope="col"><span>可安装</span>宿主</th>
-                <th scope="col"><span>可派发</span>执行端</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">Codex</th>
-                <td><span class="platform-status is-supported">支持</span></td>
-                <td><span class="platform-status is-supported">支持</span></td>
-              </tr>
-              <tr>
-                <th scope="row">Claude Code</th>
-                <td><span class="platform-status is-supported">支持</span></td>
-                <td><span class="platform-status is-supported">支持</span></td>
-              </tr>
-              <tr>
-                <th scope="row">Z Code</th>
-                <td><span class="platform-status is-supported">支持</span></td>
-                <td><span class="platform-status is-supported">支持</span></td>
-              </tr>
-              <tr>
-                <th scope="row">Hermes</th>
-                <td><span class="platform-status is-supported">支持</span></td>
-                <td><span class="platform-status is-supported">支持</span></td>
-              </tr>
-              <tr class="platform-one-role">
-                <th scope="row">Antigravity</th>
-                <td><span class="platform-status is-supported">支持</span></td>
-                <td><span class="platform-status">未接入</span></td>
-              </tr>
-              <tr class="platform-one-role">
-                <th scope="row">DeepSeek Harness</th>
-                <td><span class="platform-status">未接入</span></td>
-                <td><span class="platform-status is-supported">支持</span></td>
-              </tr>
-            </tbody>
-          </table>
-          <div class="platform-notes">
-            <p><strong>Antigravity</strong> 可在会话内加载 Bridge MCP，执行端适配器尚未接入。</p>
-            <p><strong>DeepSeek Harness</strong> 通过无头 CLI 接收任务，宿主插件尚未接入。</p>
-          </div>
+        <div class="collaboration-options">
+          <article class="collaboration-option">
+            <h3>单 Agent</h3>
+            <p>步骤紧密相连时，由同一会话完成。</p>
+            <p>省去多 Agent 交接。</p>
+          </article>
+          <article class="collaboration-option">
+            <h3>原生子 Agent</h3>
+            <p>在同一工具内并行处理独立任务。</p>
+            <p>沿用工具自带的进度与交接方式。</p>
+          </article>
+          <article class="collaboration-option bridge-option">
+            <h3>Agent Bridge</h3>
+            <p>通过已配置的执行端跨工具分工。</p>
+            <p>可沿用原目标返修，需预留验收与集成时间。</p>
+          </article>
         </div>
+        <p class="collaboration-example"><strong>跨工具示例</strong><span>Codex 安排 Claude Code 修复设置页、Z Code 独立更新文档，再逐项验收、依次合入并验证整体结果。</span></p>
       </div>
     </section>
 
-    <section class="workflow" id="workflow" data-chapter aria-labelledby="workflow-title">
+    <section class="workflow" id="workflow" aria-labelledby="workflow-title">
       <div class="shell">
-        <div class="section-heading" data-reveal>
+        <div class="section-heading">
           <h2 id="workflow-title">从派发到验收</h2>
-          <p>当前会话负责决策和验收。MCP 启动 Worker，并保存进度、结果和检查点。</p>
+          <p>宿主派发前核对授权，交付后独立验收。</p>
         </div>
-        <div class="flow-grid" data-reveal>
+        <div class="flow-grid">
           <div class="flow-tabs" role="tablist" aria-label="派发流程" aria-orientation="vertical">
             <button type="button" class="flow-tab" role="tab" id="discover-tab" aria-controls="discover-panel" aria-selected="true">
               <span class="step-label" aria-hidden="true">01</span><span class="step-text"><b>选择执行端和模型</b><span>确认可用的 Worker、模型及推理强度。</span></span>
@@ -194,15 +156,15 @@
       </div>
     </section>
 
-    <section class="loop-preview dark" id="agent-loop" data-chapter aria-labelledby="loop-preview-title">
+    <section class="loop-preview dark" id="agent-loop" aria-labelledby="loop-preview-title">
       <div class="shell loop-preview-grid">
-        <div class="loop-preview-copy" data-reveal>
+        <div class="loop-preview-copy">
           <p class="eyebrow"><span></span> 多轮任务</p>
           <h2 id="loop-preview-title">Agent Loop</h2>
-          <p>把同一目标下的设计、实现、评审和返修接起来。宿主按预算决定下一步，并对整合后的结果做最终验收。</p>
+          <p>围绕同一目标推进多轮设计、实现、评审和返修，由宿主管控预算并验收集成结果。</p>
           <a class="button button-primary" href="./loop/">探索 Agent Loop <span aria-hidden="true">→</span></a>
         </div>
-        <div class="loop-preview-diagram" aria-label="Agent Loop 的两种流程" data-reveal>
+        <div class="loop-preview-diagram" aria-label="Agent Loop 的两种流程">
           <div class="loop-preview-route">
             <h3>串行推进</h3>
             <ol>
@@ -219,11 +181,70 @@
       </div>
     </section>
 
-    <section class="quick-start dark" id="start" data-chapter aria-labelledby="start-title">
-      <div class="shell quick-grid" data-reveal>
+    <section class="platforms" id="compatibility" aria-labelledby="platforms-title">
+      <div class="shell">
+        <div class="platform-heading">
+          <div>
+            <h2 id="platforms-title">支持平台</h2>
+            <p>宿主加载 MCP 插件，负责派发和验收。Worker 通过适配器执行任务。</p>
+          </div>
+          <a class="platform-install" href="#start">查看安装步骤 <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="platform-comparison">
+          <table aria-labelledby="platforms-title">
+            <thead>
+              <tr>
+                <th scope="col">平台</th>
+                <th scope="col"><span>可安装</span>宿主</th>
+                <th scope="col"><span>可派发</span>执行端</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Codex</th>
+                <td><span class="platform-status is-supported">支持</span></td>
+                <td><span class="platform-status is-supported">支持</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Claude Code</th>
+                <td><span class="platform-status is-supported">支持</span></td>
+                <td><span class="platform-status is-supported">支持</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Z Code</th>
+                <td><span class="platform-status is-supported">支持</span></td>
+                <td><span class="platform-status is-supported">支持</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Hermes</th>
+                <td><span class="platform-status is-supported">支持</span></td>
+                <td><span class="platform-status is-supported">支持</span></td>
+              </tr>
+              <tr class="platform-one-role">
+                <th scope="row">Antigravity</th>
+                <td><span class="platform-status is-supported">支持</span></td>
+                <td><span class="platform-status">未接入</span></td>
+              </tr>
+              <tr class="platform-one-role">
+                <th scope="row">DeepSeek Harness</th>
+                <td><span class="platform-status">未接入</span></td>
+                <td><span class="platform-status is-supported">支持</span></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="platform-notes">
+            <p><strong>Antigravity</strong> 可在会话内加载 Bridge MCP，执行端适配器尚未接入。</p>
+            <p><strong>DeepSeek Harness</strong> 通过无头 CLI 接收任务，宿主插件尚未接入。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="quick-start dark" id="start" aria-labelledby="start-title">
+      <div class="shell quick-grid">
         <div>
           <h2 id="start-title">快速开始</h2>
-          <p>使用 Node.js 22+ 和 POSIX 环境，先配置至少一个 Worker。克隆仓库后，可用下面的命令检查本机可发现的执行端。</p>
+          <p>需要 Node.js 22+、POSIX 环境和至少一个已配置的 Worker。克隆仓库后，可运行命令检查本机能发现的执行端。</p>
           <a class="button button-primary" href="https://github.com/henryzhang-tn/agent-bridge#怎么使用">选择宿主并安装 <span aria-hidden="true">↗</span></a>
         </div>
         <div>
@@ -244,7 +265,7 @@ node plugins/agent-bridge/scripts/bridge.mjs workers</code></pre>
 
   <footer class="site-footer dark">
     <div class="shell footer-inner">
-      <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><i></i></span> Agent Bridge</a>
+      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true"><i></i></span> Agent Bridge</a>
       <span><a href="https://github.com/henryzhang-tn/agent-bridge/blob/main/LICENSE">MIT License</a><a href="https://github.com/henryzhang-tn/agent-bridge">GitHub <span aria-hidden="true">↗</span></a></span>
     </div>
   </footer>

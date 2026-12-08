@@ -1,3 +1,22 @@
+const homeNav = document.querySelector('[data-home-nav]');
+const startNav = document.querySelector('[data-start-nav]');
+
+if (homeNav && startNav) {
+  function updateNavigation() {
+    const atStart = window.location.hash === '#start';
+    homeNav.removeAttribute('aria-current');
+    startNav.removeAttribute('aria-current');
+    if (atStart) {
+      startNav.setAttribute('aria-current', 'location');
+    } else {
+      homeNav.setAttribute('aria-current', 'page');
+    }
+  }
+
+  updateNavigation();
+  window.addEventListener('hashchange', updateNavigation);
+}
+
 const tabs = [...document.querySelectorAll('.flow-tab')];
 const panels = tabs.map(tab => document.getElementById(tab.getAttribute('aria-controls')));
 

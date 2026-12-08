@@ -35,7 +35,14 @@ modeTabs.forEach((tab, index) => {
   });
 });
 
+function selectLinkedMode() {
+  const target = modePanels.findIndex(panel => window.location.hash === `#${panel.id}`);
+  if (target !== -1) selectMode(target);
+}
+
 selectMode(0);
+selectLinkedMode();
+window.addEventListener('hashchange', selectLinkedMode);
 modePicker.hidden = false;
 
 const viewer = document.querySelector('.diagram-dialog');

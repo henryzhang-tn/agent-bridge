@@ -16,42 +16,37 @@
   <link rel="stylesheet" href="../styles.css">
   <link rel="stylesheet" href="../motion.css">
   <link rel="stylesheet" href="./loop.css">
-  <link rel="stylesheet" href="../chapters.css">
-  <script src="../motion.js" defer></script>
-  <script src="../chapters.js" defer></script>
   <script src="../main.js" defer></script>
   <script src="./loop.js" defer></script>
 </head>
 <body id="top" class="loop-page">
   <a class="skip-link" href="#main">跳转到正文</a>
   <header class="site-header">
-    <div class="shell navigation loop-navigation">
-      <a class="brand" href="../" aria-label="返回 Agent Bridge 首页"><span class="brand-mark" aria-hidden="true"><i></i></span>Agent Bridge</a>
-      <nav aria-label="Agent Loop 页面导航">
-        <a href="#modes">协作流程</a>
-        <a href="#delegation">下放强度</a>
-        <a href="#recovery">返修与恢复</a>
-        <a href="#diagrams">流程图</a>
+    <div class="shell navigation">
+      <a class="brand" href="../" aria-label="Agent Bridge 首页"><span class="brand-mark" aria-hidden="true"><i></i></span>Agent Bridge</a>
+      <nav aria-label="站点导航">
+        <a href="../">概览</a>
+        <a href="./" aria-current="page">协作流程</a>
+        <a href="../#start">快速开始</a>
+        <a class="nav-doc" href="https://github.com/henryzhang-tn/agent-bridge#怎么使用">文档 <span aria-hidden="true">↗</span></a>
       </nav>
-      <a class="github-link" href="https://github.com/henryzhang-tn/agent-bridge/blob/main/plugins/agent-bridge/GOAL_LOOP.md">文档 <span aria-hidden="true">↗</span></a>
     </div>
   </header>
 
   <main id="main">
-    <section class="loop-hero dark" id="intro" data-chapter aria-labelledby="loop-title">
+    <section class="loop-hero dark" id="intro" aria-labelledby="loop-title">
       <div class="shell loop-hero-grid">
-        <div data-reveal>
-          <a class="loop-back" href="../"><span aria-hidden="true">←</span> 返回介绍页</a>
+        <div>
           <h1 id="loop-title">Agent Loop</h1>
           <p class="loop-tagline">围绕同一个目标推进多轮协作</p>
           <p class="loop-intro">宿主每轮决定谁来做、何时返修、如何验收。Agent Bridge 保存参与者、任务、消息、剩余预算和验收证据，方便在原目标上继续。</p>
           <div class="hero-actions">
             <a class="button button-primary" href="#modes">看协作流程 <span aria-hidden="true">↓</span></a>
-            <a class="button button-secondary" href="#loop-start">试用示例 <span aria-hidden="true">→</span></a>
+            <a class="button button-secondary" href="#loop-start">看任务示例 <span aria-hidden="true">→</span></a>
           </div>
         </div>
 
-        <aside class="goal-preview" aria-label="目标记录示例" data-reveal>
+        <aside class="goal-preview" aria-label="目标记录示例">
           <div class="goal-preview-header"><span class="goal-indicator" aria-hidden="true"></span> 目标记录示例</div>
           <div class="goal-preview-body">
             <p class="goal-preview-target">保存设置后，<br>刷新页面仍然有效</p>
@@ -67,17 +62,17 @@
         </aside>
       </div>
       <nav class="shell loop-local-nav" aria-label="本页章节">
-        <a href="#modes">串行与并行</a><a href="#delegation">下放强度</a><a href="#recovery">返修与恢复</a><a href="#diagrams">完整流程图</a>
+        <a href="#modes">串行与并行</a><a href="#delegation">下放强度</a><a href="#recovery">返修与恢复</a><a href="#diagrams">流程图</a>
       </nav>
     </section>
 
-    <section class="loop-section paper" id="modes" data-chapter aria-labelledby="modes-title">
+    <section class="loop-section paper" id="modes" aria-labelledby="modes-title">
       <div class="shell">
-        <div class="loop-section-heading" data-reveal>
+        <div class="loop-section-heading">
           <h2 id="modes-title">串行推进，或并行分工</h2>
-          <p>一轮的结果会决定下一轮时，选串行。任务可拆成独立改动、Git 基线干净时，可以并行执行，再逐项集成。</p>
+          <p>步骤有依赖、改动范围重叠时，按顺序推进。独立任务可在干净的 Git 基线上同时开工，完成后仍要逐项验收和集成。</p>
         </div>
-        <div class="mode-board" data-reveal>
+        <div class="mode-board">
           <div class="mode-picker" role="tablist" aria-label="选择协作流程" hidden>
             <button type="button" role="tab" id="serial-tab" aria-controls="serial" aria-selected="true">串行流程</button>
             <button type="button" role="tab" id="parallel-tab" aria-controls="parallel" aria-selected="false" tabindex="-1">并行流程</button>
@@ -157,19 +152,22 @@
               </div>
             </div>
             <p class="chart-feedback"><span aria-hidden="true">↶</span><strong>某项未通过</strong> 沿用原任务约定重新认领，只返修对应任务，保留旧尝试和产物。</p>
-            <p class="chart-note">宿主亲自修改代码时，由另一个只读 Worker 核验同一份产物。</p>
+            <div class="chart-end">
+              <p class="chart-note">宿主亲自修改代码时，由另一个只读 Worker 核验同一份产物。</p>
+              <a class="diagram-step-link" href="#parallel-diagram">看完整并行流程图 <span aria-hidden="true">↓</span></a>
+            </div>
           </section>
         </div>
       </div>
     </section>
 
-    <section class="loop-section delegation" id="delegation" data-chapter aria-labelledby="delegation-title">
+    <section class="loop-section delegation" id="delegation" aria-labelledby="delegation-title">
       <div class="shell">
-        <div class="loop-section-heading" data-reveal>
+        <div class="loop-section-heading">
           <h2 id="delegation-title">决定谁来设计、实现和返修</h2>
           <p>用 <code>-d</code> 设置下放强度。模型推理强度和并发上限各自配置。</p>
         </div>
-        <div class="delegation-grid" data-reveal>
+        <div class="delegation-grid">
           <article class="delegation-card">
             <h3><code>low</code> 宿主主导</h3>
             <dl><div><dt>宿主</dt><dd>负责主要设计、实现与验收。</dd></div><div><dt>Worker</dt><dd>协助调研、局部实现或评审。</dd></div></dl>
@@ -187,7 +185,7 @@
             <dl><div><dt>宿主</dt><dd>审核、调度、独立验证并集成通过的产物。</dd></div><div><dt>Worker</dt><dd>负责分析、设计、拆分、实现、自测与返修。</dd></div></dl>
           </article>
         </div>
-        <aside class="design-gate" aria-label="high 和 max 的设计审核" data-reveal>
+        <aside class="design-gate" aria-label="high 和 max 的设计审核">
           <span class="gate-marker" aria-hidden="true">↳</span>
           <div><h3><code>high</code> 和 <code>max</code> 有设计审核</h3><p>先让 Worker 提交只读方案，宿主核对它是否覆盖每条验收标准。实现绑定获批的方案版本，最终仍需验证集成后的结果。</p></div>
           <a href="https://github.com/henryzhang-tn/agent-bridge/blob/main/plugins/agent-bridge/GOAL_LOOP.md#下放强度和设计审核">查看审核协议 <span aria-hidden="true">↗</span></a>
@@ -195,13 +193,13 @@
       </div>
     </section>
 
-    <section class="loop-section loop-recovery dark" id="recovery" data-chapter aria-labelledby="recovery-title">
+    <section class="loop-section loop-recovery dark" id="recovery" aria-labelledby="recovery-title">
       <div class="shell">
-        <div class="loop-section-heading" data-reveal>
+        <div class="loop-section-heading">
           <h2 id="recovery-title">遇到返修、阻塞或中断</h2>
           <p>宿主读取目标记录再决定下一步。工作完成与否，以实际验收证据为准。</p>
         </div>
-        <div class="recovery-grid" data-reveal>
+        <div class="recovery-grid">
           <article>
             <h3>按原因记录返修预算</h3>
             <p>设计返修、实现返修、启动重试、格式修复和额度恢复分别计数。目标的总步骤、无进展轮次或可选时限达到上限后，停止新派发。</p>
@@ -221,44 +219,46 @@
       </div>
     </section>
 
-    <section class="loop-section paper diagram-chapter" id="diagrams" data-chapter aria-labelledby="diagrams-title">
+    <section class="loop-section paper diagram-chapter" id="diagrams" aria-labelledby="diagrams-title">
       <div class="shell diagram-layout">
-        <div class="diagram-copy" data-reveal>
-          <p class="diagram-kicker">设计与返修流程图</p>
-          <h2 id="diagrams-title">先定分工，再推进目标</h2>
-          <p>顺着图看四档分工如何进入执行，哪些方案需要宿主审批，以及验收失败后回到哪一步。</p>
-          <a class="diagram-step-link" href="#parallel-diagram">看并行流程图 <span aria-hidden="true">↓</span></a>
+        <div class="diagram-copy">
+          <h2 id="diagrams-title">设计与返修流程</h2>
+          <p>四档分工如何进入执行，哪些方案需要宿主审批，验收失败后回到哪一步。</p>
         </div>
-        <figure class="diagram-card" data-reveal>
-          <a class="diagram-image" href="../assets/diagrams/agent-loop-flow.png" data-diagram-title="下放强度、设计审核与返修">
+        <figure class="diagram-card">
+          <a class="diagram-image" href="../assets/diagrams/agent-loop-flow.png" data-diagram-title="下放强度、设计审核与返修" aria-label="查看设计与返修流程大图">
             <img src="../assets/diagrams/agent-loop-flow.png" width="2800" height="2240" loading="lazy" decoding="async" alt="目标按下放强度分流，high 和 max 先审核只读设计，执行后检查产物，失败项返回返修，最终按整体标准验收。">
             <span class="diagram-open">查看大图 <span aria-hidden="true">↗</span></span>
           </a>
         </figure>
+        <div class="diagram-actions">
+          <a class="diagram-step-link" href="#parallel-diagram">看并行流程图 <span aria-hidden="true">↓</span></a>
+        </div>
       </div>
     </section>
 
-    <section class="loop-section diagram-chapter diagram-chapter-parallel" id="parallel-diagram" data-chapter aria-labelledby="parallel-diagram-title">
+    <section class="loop-section diagram-chapter diagram-chapter-parallel" id="parallel-diagram" aria-labelledby="parallel-diagram-title">
       <div class="shell diagram-layout">
-        <div class="diagram-copy" data-reveal>
-          <p class="diagram-kicker">并行分工流程图</p>
-          <h2 id="parallel-diagram-title">各自执行，逐项集成</h2>
-          <p>宿主和 Worker 在各自的工作区完成任务。产物通过独立验收后，再依次集成回原项目。</p>
-          <a class="diagram-step-link" href="#diagrams">看设计与返修流程图 <span aria-hidden="true">↑</span></a>
+        <div class="diagram-copy">
+          <h2 id="parallel-diagram-title">并行执行，逐项集成</h2>
+          <p>宿主和 Worker 在各自的工作区完成任务。独立验收通过后，宿主依次集成产物，再验证整体结果。</p>
         </div>
-        <figure class="diagram-card" data-reveal>
-          <a class="diagram-image" href="../assets/diagrams/parallel-tasks-flow.png" data-diagram-title="并行分工、验收与集成">
+        <figure class="diagram-card">
+          <a class="diagram-image" href="../assets/diagrams/parallel-tasks-flow.png" data-diagram-title="并行分工、验收与集成" aria-label="查看并行分工流程大图">
             <img src="../assets/diagrams/parallel-tasks-flow.png" width="2800" height="2260" loading="lazy" decoding="async" alt="调度池分派宿主和两个 Worker 工作区，各自产物经过独立验收后串行集成，再完成整体检查。">
             <span class="diagram-open">查看大图 <span aria-hidden="true">↗</span></span>
           </a>
         </figure>
+        <div class="diagram-actions">
+          <a class="diagram-step-link" href="#loop-start">查看任务示例 <span aria-hidden="true">↓</span></a>
+        </div>
       </div>
     </section>
 
-    <section class="loop-section loop-start dark" id="loop-start" data-chapter aria-labelledby="loop-start-title">
-      <div class="shell quick-grid" data-reveal>
+    <section class="loop-section loop-start dark" id="loop-start" aria-labelledby="loop-start-title">
+      <div class="shell quick-grid">
         <div>
-          <h2 id="loop-start-title">创建目标，开始协作</h2>
+          <h2 id="loop-start-title">创建你的第一个目标</h2>
           <p>在已安装插件的宿主会话里输入示例，把目标、修改范围、预算和验收步骤换成自己的任务。</p>
           <a class="button button-primary" href="https://github.com/henryzhang-tn/agent-bridge/blob/main/plugins/agent-bridge/GOAL_LOOP.md">阅读完整文档 <span aria-hidden="true">↗</span></a>
         </div>
