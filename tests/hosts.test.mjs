@@ -65,3 +65,24 @@ test('Hermes, Antigravity and generic host configuration is usable and does not 
     await t.test(host, child => connect(child, config, host));
   }
 });
+
+test('DeepSeek Harness Cordis patch connects MCP and registers both shared skills without replacing native roots', async t => {
+  const { stdout } = await exec(process.execPath, [path.join(root, 'scripts/host-config.mjs'), 'deepseek']);
+  const patch = JSON.parse(stdout);
+  assert.equal(patch.length, 1);
+  const [mcp, skills] = patch[0].insert;
+  assert.equal(patch[0].insert.length, 2);
+  assert.equal(mcp.id, 'mcp-agent-bridge');
+  assert.equal(mcp.name, '@deepseek-ai/dsh-mcp-client');
+  assert.equal(mcp.config.serverName, 'agent_bridge');
+  assert.equal(mcp.config.transport, 'stdio');
+  assert.equal(skills.id, 'skill-agent-bridge');
+  assert.equal(skills.name, '@deepseek-ai/dsh-skill-filesystem');
+  assert.deepEqual(skills.config, {
+    providerName: 'agent-bridge', includeDefaultRoots: false, customSkillDirs: [path.join(plugin, 'skills')],
+  });
+  for (const skill of ['dispatch', 'loop']) {
+    assert.match(fs.readFileSync(path.join(skills.config.customSkillDirs[0], skill, 'SKILL.md'), 'utf8'), new RegExp(`^name: ${skill}$`, 'm'));
+  }
+  await connect(t, mcp.config, 'deepseek');
+});

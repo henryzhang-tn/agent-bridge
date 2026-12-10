@@ -4,7 +4,7 @@
 
 Agent Bridge 是插件，包含 MCP 执行核心、`dispatch` 和 `loop` Skill。Skill 指导宿主如何派发、协作与验收，MCP 负责执行并持久化状态。
 
-由当前宿主 Agent 选择 worker、模型和推理强度，Bridge 执行任务，结果交回宿主验收。装在 Codex、Claude Code、Z Code、Hermes 或 Antigravity 中，就由对应的当前会话调度；仍可调用其他 worker。
+由当前宿主 Agent 选择 worker、模型和推理强度，Bridge 执行任务，结果交回宿主验收。装在 Codex、Claude Code、Z Code、Hermes、Antigravity 或 DeepSeek Harness 中，就由对应的当前会话调度；仍可调用其他 worker。
 
 ## 核心实现
 
@@ -72,6 +72,7 @@ node plugins/agent-bridge/scripts/bridge.mjs workers
 | Z Code | 在插件市场添加本仓库，通过 `.claude-plugin/marketplace.json` 的目录安装；包内有 Z Code 专用清单 |
 | Hermes | 运行 `node scripts/host-config.mjs hermes`，将输出合并到 Hermes 配置，保留已有 MCP 和 Skill 配置 |
 | Antigravity | 将 [插件目录](plugins/agent-bridge/) 放到 `~/.gemini/config/plugins/agent-bridge`（或通过 `~/.gemini/config/plugins.json` 引用所在 `plugins` 目录并设置 `include_only: ["agent-bridge"]`）；仅接入 MCP 时运行 `node scripts/host-config.mjs antigravity` 合并到 `~/.gemini/config/mcp_config.json` |
+| DeepSeek Harness | 运行 `node scripts/host-config.mjs deepseek` 生成 Cordis 贴片，将 MCP 和技能的两项注册合并到 `$DSH_HOME/cordis.patch.yml`（默认 `~/.dsh/cordis.patch.yml`），再重启 Harness |
 
 Codex 只注册 MCP 的方式：
 

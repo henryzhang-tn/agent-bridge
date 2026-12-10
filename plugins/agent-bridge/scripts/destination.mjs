@@ -10,7 +10,7 @@ import { readCodexConfiguration, routingFromConfig } from './codex-config.mjs';
 import { configuredDeepSeek } from './deepseek-config.mjs';
 import { antigravityCatalog, antigravityError, validateAntigravityModel } from './antigravity-runtime.mjs';
 
-export const HOSTS = ['codex', 'claude', 'zcode', 'hermes', 'antigravity', 'generic'];
+export const HOSTS = ['codex', 'claude', 'zcode', 'hermes', 'antigravity', 'deepseek', 'generic'];
 export function hostName() {
   const host = process.env.AGENT_BRIDGE_HOST || 'generic';
   if (!HOSTS.includes(host)) throw new Error('Unsupported AGENT_BRIDGE_HOST');

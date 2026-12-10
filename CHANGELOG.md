@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 接入 Antigravity 执行端与 DeepSeek Harness 宿主。Antigravity 支持原生 Google 账号的文字任务及独立 Gemini API 配置。DeepSeek Harness 通过 Cordis 注册 Bridge MCP 和共享技能。
+
 - 新增 Antigravity 宿主接入支持：在 `HOSTS` 与 `host-config.mjs` 中支持 `antigravity`，生成插件根 `mcp_config.json`（使用 `${PLUGIN_ROOT}` 与 `AGENT_BRIDGE_HOST=antigravity`），并补充宿主测试与接入文档。
 - 验证 Z Code 3.16.2 的 Coding Plan API Key 独立接入，补充原生个人 provider 的模板、group 与配置字段约束，避免无效配置导致空模型目录。
 
