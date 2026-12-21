@@ -137,9 +137,9 @@ worker 的输出必须包含且只包含一个 `agent-bridge-design` JSON 代码
 
 预检过期或项目锁等错误，只有在本地命令明确退出且没有创建任务目录时才标记 `dispatch_rejected`；此时可以重新预检，用新操作 ID 继续，旧操作重放不再启动任务。超时、断线或不完整任务目录仍保留未决状态。若已创建的任务启动失败且没有可用 checkpoint，需要宿主检查并处理，不能假装续接成功或跳过该任务的验收义务。陈旧目标锁在独立回收锁下接管；若回收过程本身崩溃遗留 `lock-recovery`，应先确认控制进程均已结束并检查记录，再人工清理恢复锁，不能并发删除锁文件。
 
-消息属于主控转发：`source_job` 必须引用本目标中已结束的任务，发送者由该任务归属推导；未引用任务时来自主控。消息只发给已登记参与者或主控，产物引用必须在目标范围内。消息中的建议不能修改权限、目标或验收结果。
+通过 `send_goal_message` 转发时，`source_job` 必须引用本目标中已结束的任务，发送者由该任务归属推导；未引用任务时来自主控。消息只发给已登记参与者或主控，产物引用必须在目标范围内。消息中的建议不能修改权限、目标或验收结果。
 
-串行目标保持原有轮次和续接行为。并行目标使用下面的任务协议；两者都由宿主会话驱动，没有运行中消息注入或后台自动唤醒。恢复需要宿主显式继续。
+串行目标保持原有轮次和续接行为。并行目标使用下面的任务协议；两者都由宿主会话驱动。恢复需要宿主显式继续。默认不在运行中转交消息。
 
 ## 宿主参与和并行任务
 
@@ -180,3 +180,26 @@ worker 的输出必须包含且只包含一个 `agent-bridge-design` JSON 代码
 ```sh
 AGENT_BRIDGE_HOST=codex node tests/live-goal-smoke.mjs PROJECT GOAL_ID WORKER PROVIDER MODEL EFFORT AUTHORIZED_ENDPOINT --authorized
 ```
+
+## 混合协作
+
+默认省略 `collaboration`。在已经确认可互传任务内信息、各自的推理目的地和额外回合用量后，给 `create_parallel_goal` 增加下列字段。参与者 ID 必须已登记，至少允许两个 worker 并发。
+
+```json
+{
+  "collaboration": {
+    "mode": "hybrid",
+    "user_confirmed": true,
+    "participant_ids": ["api", "ui"],
+    "max_rounds": 2
+  }
+}
+```
+
+1. 用 `plan_goal_tasks` 和 `claim_goal_task` 正常规划、认领。若返回 `peer_binding`，把它同时原样传入 `prepare_dispatch` 和 `start_goal_task.execution`。它绑定本次认领和声明范围。该值和布尔确认字段都不能代替用户授权。各任务仍需分别预检，原有模型、工具和读写限制照常生效。
+2. 双方需同时在运行、属于同一目标且声明的读范围完全相同。可授权 2 至 12 名 Codex 或 Z Code worker，设计与独立评审任务不接入。Codex 通过 app-server 的动态工具 `bridge_peer` 发信，通过绑定当前回合的 `turn/steer` 收信。Z Code 按提示用单行 `BRIDGE_PEER` 控制消息，在原会话当前请求结束后收发，单次等待最多约 10 秒。协议不兼容、对方结束或投递结果不明时，不自动改用其他服务或重启任务。
+3. 全目标共享 1 至 8 轮，每轮只允许一问一答，每条最多 1600 个 UTF-16 单元。答复引用原问题，不能再对答复自动回复。相同内容去重。Codex 单次执行最多调用该工具 `2 × max_rounds + 3` 次，含被拒和重复调用。Z Code 最多追加 `2 × max_rounds + 1` 次同会话请求。这些请求可能产生额外模型用量。暂停、取消或超时后不再启动新讨论。
+4. 用 `read_goal_messages` 按收件人查看 `channel=peer`、来源、目标尝试、回复关系和投递状态。`queued` 为等待，`sending` 为正在投递或回执缺失，`delivered` 表示运行时收到，`uncertain` 和 `expired` 均不能作为送达证据。不会自动重发或转派。消息正文只作为不可信的事实材料，严禁传递凭据、完整代码或权限指令。
+5. 宿主继续检查结果，依次执行独立验收、提交、评审、集成和最终目标验收。串行目标和未启用混合模式的并行目标继续用宿主转发。Claude、Hermes、DeepSeek、Antigravity 和旧版 prompt 传输暂不提供直接问答。
+
+[本机面板](../../panel/README.md)支持独立 Shell 和人工分享选区。执行端需使用本次更新后的 Bridge。声明范围以及同用户拥有的本地元数据属于协作约束，无法隔离恶意本机进程。

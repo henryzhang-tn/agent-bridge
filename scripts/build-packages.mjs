@@ -14,7 +14,9 @@ const write = (file, value) => {
 const server = host => ({ command: '${CLAUDE_PLUGIN_ROOT}/scripts/launch-mcp', env: { AGENT_BRIDGE_HOST: host } });
 // Common file is also read by Claude/Z Code; inline host entries replace it.
 write('mcp/codex.json', { mcpServers: { agent_bridge: { command: './scripts/launch-mcp', cwd: '.', env: { AGENT_BRIDGE_HOST: 'codex' },
-  env_vars: ['PATH', 'HOME', 'CODEX_MCP_NODE_PATH', 'AGENT_BRIDGE_NODE_PATH'], startup_timeout_sec: 10, tool_timeout_sec: 60 } } });
+  env_vars: ['PATH', 'HOME', 'CODEX_MCP_NODE_PATH', 'AGENT_BRIDGE_NODE_PATH',
+    'ANTIGRAVITY_WORKER_ENTRY', 'ANTIGRAVITY_AUTH_MODE', 'GEMINI_API_KEY', 'GOOGLE_GEMINI_BASE_URL'],
+  startup_timeout_sec: 10, tool_timeout_sec: 60 } } });
 write('.mcp.json', { mcpServers: { agent_bridge: server('generic') } });
 write('mcp_config.json', { mcpServers: { agent_bridge: {
   command: '/bin/sh',

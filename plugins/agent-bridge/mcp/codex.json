@@ -10,7 +10,11 @@
         "PATH",
         "HOME",
         "CODEX_MCP_NODE_PATH",
-        "AGENT_BRIDGE_NODE_PATH"
+        "AGENT_BRIDGE_NODE_PATH",
+        "ANTIGRAVITY_WORKER_ENTRY",
+        "ANTIGRAVITY_AUTH_MODE",
+        "GEMINI_API_KEY",
+        "GOOGLE_GEMINI_BASE_URL"
       ],
       "startup_timeout_sec": 10,
       "tool_timeout_sec": 60

@@ -4,11 +4,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { appendEvent } from './panel-log/index.mjs';
 
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9_.:/-]{1,200}$/.test(value) ? value : null;
 const count = value => Number.isFinite(value) && value >= 0 ? value : undefined;
 const phases = new Set(['starting', 'waiting_for_model', 'reasoning', 'responding', 'preparing_tool', 'tools', 'blocked', 'collecting', 'completed', 'failed']);
-export const PROGRESS_SOURCES = ['zcode-session-events', 'codex-app-server', 'claude-cli', 'hermes-runtime', 'deepseek-headless'];
+export const PROGRESS_SOURCES = ['zcode-session-events', 'codex-app-server', 'claude-cli', 'hermes-runtime', 'deepseek-headless', 'antigravity-cli'];
 
 export function createProgressTracker(job, { source = 'zcode-session-events', worker = 'zcode', now = Date.now, intervalMs = 1000, reportIntervalMs = 30000 } = {}) {
   const file = path.join(job, 'progress.json');
@@ -34,7 +35,9 @@ export function createProgressTracker(job, { source = 'zcode-session-events', wo
     clearTimeout(timer); timer = undefined;
     if (!dirty) return;
     const tmp = file + '.' + randomBytes(6).toString('hex') + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(snapshot()) + '\n', { mode: 0o600, flag: 'wx' });
+    const current = snapshot();
+    data.events = appendEvent(data.events, current);
+    fs.writeFileSync(tmp, JSON.stringify({ ...current, events: data.events }) + '\n', { mode: 0o600, flag: 'wx' });
     fs.renameSync(tmp, file);
     lastWriteAt = now(); dirty = false;
   }
@@ -180,6 +183,8 @@ export function readProgress(job, now = Date.now()) {
   try {
     const p = JSON.parse(fs.readFileSync(path.join(job, 'progress.json'), 'utf8'));
     if (p.schema !== 1 || p.jobId !== path.basename(job) || !PROGRESS_SOURCES.includes(p.source) || !phases.has(p.phase)) return null;
+    // Event history is for the local panel. Keep task_status compact for MCP.
+    delete p.events;
     const at = Date.parse(p.lastActivityAt);
     const idleSeconds = Number.isFinite(at) ? Math.max(0, Math.floor((now - at) / 1000)) : null;
     return { ...p, idleSeconds, assessment: assess(p, idleSeconds) };

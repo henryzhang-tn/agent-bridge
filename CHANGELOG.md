@@ -1,6 +1,17 @@
 # 更新记录
 
-## 未发布
+## 0.3.0 — 2026-12-21
+
+- 首次发布 Apple Silicon 桌面安装包。启动后选择项目，内置 Node.js、手机网页和独立终端运行文件。聊天、任务、用量和设备管理统一采用简洁的灰白与青绿配色。
+
+- 授权前可在电脑按来源筛选并逐条预览。独立对话可手动保存为项目隔离的本机只读存档，支持重新打开、单独共享和删除。
+- Flutter 客户端以聊天为首页。可选取 Codex、Z Code 原生只读会话和 Bridge 任务，向运行中的 Codex、Z Code 提问，或使用独立文本 Bot 发起单聊、点名群聊和有限互问。
+- 新增 Flutter Web 手机端，电脑显式开启局域网 HTTPS 配对，可单独撤销会话或设备。手机只提供会话、任务详情和用量，终端保留在电脑。
+
+- 并行目标可选混合协作，允许获授权的运行中 Codex、Z Code 在原任务范围内有限问答，保留独立验收。
+- 新增 macOS Flutter 任务面板、实时阶段日志、独立终端和显式选区发送。启动命令为 `scripts/panel /path/to/project`。
+- 新增执行用量覆盖、消息估算及同条件下的最终验收耗时和 Token 对照。
+- 接入 Antigravity 执行端与 DeepSeek Harness 宿主。Antigravity 支持原生 Google 账号的文字任务及独立 Gemini API 配置。DeepSeek Harness 通过 Cordis 注册 Bridge MCP 和共享技能。
 
 - 新增 Antigravity 宿主接入支持：在 `HOSTS` 与 `host-config.mjs` 中支持 `antigravity`，生成插件根 `mcp_config.json`（使用 `${PLUGIN_ROOT}` 与 `AGENT_BRIDGE_HOST=antigravity`），并补充宿主测试与接入文档。
 - 验证 Z Code 3.16.2 的 Coding Plan API Key 独立接入，补充原生个人 provider 的模板、group 与配置字段约束，避免无效配置导致空模型目录。

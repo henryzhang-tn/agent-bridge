@@ -1,0 +1,27 @@
+#!/bin/sh
+# Build a self-contained mobile client. Fonts and CanvasKit are served locally.
+set -eu
+cd "$(dirname "$0")/../panel"
+cache=.dart_tool/bridge-web-font
+mkdir -p "$cache"
+base=https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc
+verify() {
+  [ -f "$1" ] && [ ! -L "$1" ] && printf '%s  %s\n' "$2" "$1" | shasum -a 256 -c - >/dev/null 2>&1
+}
+cached_asset() (
+  target="$cache/$1"
+  if verify "$target" "$2"; then exit 0; fi
+  tmp=$(mktemp "$cache/download.XXXXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --max-time 180 --retry 2 "$base/$3" --output "$tmp"
+  if ! verify "$tmp" "$2"; then
+    echo "Unexpected SHA-256 for $1. Check the upstream release before updating the pinned files." >&2
+    exit 1
+  fi
+  mv -f "$tmp" "$target"
+)
+cached_asset NotoSansSC.ttf a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da 'NotoSansSC%5Bwght%5D.ttf'
+cached_asset OFL.txt 1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9 OFL.txt
+flutter build web --release --no-web-resources-cdn -t lib/mobile.dart
+cp "$cache/NotoSansSC.ttf" "$cache/OFL.txt" build/web/

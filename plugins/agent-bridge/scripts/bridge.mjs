@@ -7,7 +7,8 @@ import { randomBytes, createHash } from 'node:crypto';
 import { spawn, execFileSync, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { WORKERS, entryFor, workers } from './workers.mjs';
-import { hostName, destinationFor, endpoint } from './destination.mjs';
+import { hostName, configuredAntigravity, destinationFor, endpoint } from './destination.mjs';
+import { antigravityCatalog, executableAntigravity, validateAntigravitySelection } from './antigravity-runtime.mjs';
 import { readProgress } from './zcode-progress.mjs';
 import { taskContract, reviewChecks, qualitySummary, catalogGuidance } from './quality.mjs';
 import { classifyFailure, recoveryPlan } from './worker-recovery.mjs';
@@ -36,7 +37,7 @@ function groupAlive(pid) {
 const hash = value => createHash('sha256').update(value).digest('hex');
 function args(argv) {
   const result = { command: argv.shift() || 'help' };
-  const valid = new Set(['project', 'task-file', 'task-contract-file', 'review-file', 'review-id', 'mode', 'timeout', 'job', 'wait', 'model', 'effort', 'provider', 'selection-reason', 'worker', 'request-id', 'read-scope', 'prepared-ref', 'endpoint']);
+  const valid = new Set(['project', 'task-file', 'task-contract-file', 'review-file', 'review-id', 'mode', 'timeout', 'job', 'wait', 'model', 'effort', 'provider', 'selection-reason', 'worker', 'peer-binding', 'request-id', 'read-scope', 'prepared-ref', 'endpoint']);
   while (argv.length) {
     const key = argv.shift();
     if (!key?.startsWith('--') || !valid.has(key.slice(2)) || !argv.length) throw new Error('Invalid argument: ' + key);
@@ -99,7 +100,7 @@ function getState(dir) {
 function brief(s) {
   const progress = readProgress(s.job);
   const review = readReview(s);
-  return { id: s.id, job: s.job, host: s.host || 'generic', worker: s.worker || 'zcode', status: s.status, mode: s.mode, sessionId: s.sessionId || progress?.sessionId || null,
+  return { liveInput: s.liveInput || null, id: s.id, job: s.job, host: s.host || 'generic', worker: s.worker || 'zcode', status: s.status, mode: s.mode, sessionId: s.sessionId || progress?.sessionId || null,
     destination: s.destination || null, readScope: s.readScope || null,
     requestId: s.requestId || null,
     ...(s.resume ? { continuation: { of: s.continuationOf, mode: s.resume.mode, previousSessionId: s.resume.sessionId || null } } : {}),
@@ -204,7 +205,7 @@ function selection(o) {
   const selectionReason = o['selection-reason'] || null;
   if (selectionReason && selectionReason.length > 500) throw new Error('Keep the selection reason within 500 characters');
   const transport = worker === 'zcode' ? process.env.ZCODE_WORKER_TRANSPORT || 'app-server' : worker;
-  if (!['app-server', 'prompt', 'claude', 'codex', 'hermes', 'deepseek'].includes(transport)) throw new Error('Unsupported worker transport');
+  if (!['app-server', 'prompt', 'claude', 'codex', 'hermes', 'deepseek', 'antigravity'].includes(transport)) throw new Error('Unsupported worker transport');
   let readScope;
   try { readScope = JSON.parse(o['read-scope'] || '["."]'); } catch { throw new Error('--read-scope must be a JSON array of relative project paths'); }
   if (!Array.isArray(readScope) || readScope.length > 50) throw new Error('Invalid read scope');
@@ -214,10 +215,13 @@ function selection(o) {
     if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) throw new Error('Read scope escapes the project');
     return relative || '.';
   }))].sort();
+  if (worker === 'antigravity') validateAntigravitySelection({ provider: o.provider, mode, readScope });
   const contract = taskContract(o['task-contract-file'] === undefined ? undefined : readJSON(o['task-contract-file']), { mode, readScope });
-  return { project, task, worker, model, effort, provider: o.provider, mode, timeout, transport, selectionReason, readScope, host: hostName(), taskContract: contract };
+  const peerBinding = o['peer-binding'];
+  if (peerBinding !== undefined && (o.command === 'continue' || !/^[a-f0-9]{64}$/.test(peerBinding) || !['app-server', 'codex'].includes(transport))) throw new Error('Hybrid collaboration requires a fresh parallel Codex or Z Code attempt');
+  return { peerBinding, project, task, worker, model, effort, provider: o.provider, mode, timeout, transport, selectionReason, readScope, host: hostName(), taskContract: contract };
 }
-const selectionFingerprint = s => hash(JSON.stringify({ task: s.task, worker: s.worker, model: s.model, effort: s.effort,
+const selectionFingerprint = s => hash(JSON.stringify({ peerBinding: s.peerBinding, task: s.task, worker: s.worker, model: s.model, effort: s.effort,
   provider: s.provider, mode: s.mode, timeout: s.timeout, transport: s.transport, readScope: s.readScope, host: s.host,
   ...(s.taskContract ? { taskContract: s.taskContract } : {}) }));
 // Which workers can reopen their previous runtime session natively. Others get
@@ -270,16 +274,15 @@ function scopeTargets(project, readScope) {
 async function prepare(o) {
   const started = Date.now();
   const selected = selection(o);
-  const entry = selected.worker === 'hermes' ? path.resolve(entryFor(selected.worker)) : fs.realpathSync(entryFor(selected.worker));
-  if (!exists(entry)) throw new Error('Worker runtime is not installed: ' + selected.worker);
-  const destination = await destinationFor(selected.worker, selected.provider, selected.worker === 'zcode' ? workerEnv(entry) : process.env, selected.project);
+  const entry = reserveEntry(selected);
+  const destination = await destinationFor(selected.worker, selected.provider, selected.worker === 'zcode' ? workerEnv(entry) : process.env, selected.project, selected);
   const readTargets = scopeTargets(selected.project, selected.readScope);
   const preparedRef = randomBytes(16).toString('hex');
   const expiresAt = Date.now() + 30 * 60 * 1000;
   directory(path.join(selected.project, '.agent-bridge')); directory(path.join(selected.project, '.agent-bridge', 'preparations'));
   const record = { schema: 1, preparedRef, expiresAt, fingerprint: selectionFingerprint(selected), entry, destination, readTargets, preparation_ms: Date.now() - started };
   atomic(path.join(selected.project, '.agent-bridge', 'preparations', preparedRef + '.json'), record);
-  output({ ...record, host: selected.host, worker: selected.worker, project: selected.project, provider: selected.provider,
+  output({ ...record, peerBinding: selected.peerBinding, host: selected.host, worker: selected.worker, project: selected.project, provider: selected.provider,
     model: selected.model, effort: selected.effort, mode: selected.mode, timeoutSeconds: selected.timeout,
     readScope: selected.readScope, task: selected.task, taskContract: selected.taskContract,
     quality: qualitySummary(selected, null), inferenceDispatched: false,
@@ -297,12 +300,13 @@ async function verifyPreparation(o, selected, entry) {
   if (record.schema !== 1 || record.preparedRef !== o['prepared-ref'] || !Number.isInteger(record.expiresAt) || record.expiresAt < Date.now()) throw new Error('Preparation expired or invalid; prepare again.');
   if (record.fingerprint !== selectionFingerprint(selected) || record.entry !== entry) throw new Error('Task, host, scope or runtime changed since preparation; prepare again.');
   if (JSON.stringify(record.readTargets) !== JSON.stringify(scopeTargets(selected.project, selected.readScope))) throw new Error('Read scope targets changed since preparation; prepare again.');
-  const actual = await destinationFor(selected.worker, selected.provider, selected.worker === 'zcode' ? workerEnv(entry) : process.env, selected.project);
+  const actual = await destinationFor(selected.worker, selected.provider, selected.worker === 'zcode' ? workerEnv(entry) : process.env, selected.project, selected);
   if (JSON.stringify(record.destination) !== JSON.stringify(actual) || endpoint(o.endpoint) !== actual.endpoint) throw new Error('Inference destination changed since preparation (including authentication); prepare again and verify authorization.');
   return { destination: actual, readTargets: record.readTargets };
 }
 
 function reserveEntry(selected) {
+  if (selected.worker === 'antigravity') return executableAntigravity(entryFor(selected.worker));
   // Keep the Python venv path: resolving its symlink would lose installed dependencies.
   const entry = selected.worker === 'hermes' ? path.resolve(entryFor(selected.worker)) : fs.realpathSync(entryFor(selected.worker));
   if (!exists(entry)) throw new Error('Worker runtime is not installed: ' + selected.worker);
@@ -316,6 +320,8 @@ function checkProjectLock(project) {
   }
 }
 async function launch(job, s, task) {
+  s.liveInput = s.transport === 'codex' ? 'turn/steer' :
+    s.transport === 'app-server' ? (s.peerBinding ? 'between-prompts' : 'questions-only') : null;
   const lock = path.join(s.project, '.agent-bridge', 'zcode-worker.lock');
   let child, ownsLock = false;
   try {
@@ -379,7 +385,7 @@ async function submit(o) {
     throw e;
   }
   const s = { schema: 1, id, job, project, worker, mode, model, effort, provider: o.provider, selectionReason, transport, timeout, entry,
-    host, readScope, readTargets, destination, preparedRef: o['prepared-ref'], taskContract: selected.taskContract, reworkCount: 0,
+    host, readScope, readTargets, destination, peerBinding: selected.peerBinding, preparedRef: o['prepared-ref'], taskContract: selected.taskContract, reworkCount: 0,
     requestId, requestFingerprint: fingerprint, launcherPid: process.pid,
     status: 'queued', createdAt: Date.now(), updatedAt: Date.now(), runnerPid: null, childPid: null };
   await launch(job, s, task);
@@ -576,7 +582,8 @@ async function run(dir) {
     s.runnerPid = process.pid; s.status = 'running'; save();
     if (exists(path.join(dir, 'cancel.request'))) { reason = 'cancelled'; throw new Error('Cancelled before startup'); }
     if (s.readTargets && JSON.stringify(s.readTargets) !== JSON.stringify(scopeTargets(s.project, s.readScope))) throw new Error('Read scope targets changed before worker startup; prepare again.');
-    if (s.destination) {
+    // Antigravity revalidates its route and catalog in the isolated adapter before starting agy.
+    if (s.destination && s.worker !== 'antigravity') {
       const actual = await destinationFor(s.worker, s.provider, s.worker === 'zcode' ? workerEnv(s.entry) : process.env, s.project);
       if (JSON.stringify(actual) !== JSON.stringify(s.destination)) throw new Error('Inference destination changed before worker startup (including authentication); prepare again.');
     }
@@ -585,7 +592,7 @@ async function run(dir) {
     const argv = [s.entry, '--cwd', s.project, '--mode', s.mode, '--json', '--no-color', '--surface', 'terminal',
       '--disallowed-tools', 'Agent,Task,TaskCreate,TaskUpdate,TaskList,TaskGet', '--prompt', prompt];
     if (process.env.ZCODE_WORKER_DEBUG === '1') argv.push('--verbose');
-    const adapter = { 'app-server': 'zcode-protocol.mjs', claude: 'claude-adapter.mjs', codex: 'codex-adapter.mjs', hermes: 'hermes-adapter.py', deepseek: 'deepseek-adapter.mjs' }[s.transport];
+    const adapter = { 'app-server': 'zcode-protocol.mjs', claude: 'claude-adapter.mjs', codex: 'codex-adapter.mjs', hermes: 'hermes-adapter.py', deepseek: 'deepseek-adapter.mjs', antigravity: 'antigravity-adapter.mjs' }[s.transport];
     const resumeArgs = s.resume?.mode === 'native' && s.resume.sessionId && ['app-server', 'codex'].includes(s.transport)
       ? ['--resume', s.resume.sessionId] : [];
     const command = adapter ? [path.join(path.dirname(SELF), adapter), dir, ...resumeArgs] : argv;
@@ -646,7 +653,8 @@ async function run(dir) {
     if (exists(diagnosticFile) && !fs.lstatSync(diagnosticFile).isSymbolicLink()) {
       try {
         s.diagnostics = readJSON(diagnosticFile);
-        s.failure = classifyFailure(s.diagnostics);
+        s.failure = s.worker === 'antigravity' && s.diagnostics.nextAction
+          ? s.diagnostics : classifyFailure(s.diagnostics);
         if (s.failure.kind === 'unknown' && ['session/create', 'model_catalog', 'initialize'].includes(s.diagnostics.stage)) s.failure.kind = 'startup';
       } catch {}
     }
@@ -679,6 +687,7 @@ async function main() {
     if (!fs.statSync(project).isDirectory()) throw new Error('Project is not a directory');
     const worker = o.worker || 'zcode';
     if (!WORKERS.includes(worker)) throw new Error('Unknown worker: ' + worker);
+    if (worker === 'antigravity') return output(catalogGuidance(await antigravityCatalog(entryFor(worker), configuredAntigravity())));
     const adapter = { zcode: 'zcode-protocol.mjs', claude: 'claude-adapter.mjs', codex: 'codex-adapter.mjs', hermes: 'hermes-adapter.py', deepseek: 'deepseek-adapter.mjs' }[worker];
     const { stdout } = await promisify(execFile)(worker === 'hermes' ? entryFor(worker) : process.execPath, [path.join(path.dirname(SELF), adapter), '--models', project], { timeout: 45000, maxBuffer: 1024 * 1024 });
     return output(catalogGuidance(JSON.parse(stdout)));

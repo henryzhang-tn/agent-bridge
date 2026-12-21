@@ -93,8 +93,8 @@ async function main() {
   const terminate = () => { child.kill('SIGTERM'); progress.finish(true); progress.close(); process.exit(143); };
   process.once('SIGTERM', terminate);
   let buffer = '', sessionId, final, reason, parseError, runtimeError, requestConfirmed = false, liveActivity = false;
-  const notes = [], totals = {};
-  let usageSeen = false;
+  const notes = [], totals = {}, reportedSteps = {};
+  let steps = 0;
   const consume = line => {
     if (!line.trim() || parseError) return;
     try {
@@ -128,10 +128,12 @@ async function main() {
       } else if (event.type === 'status') {
         progress.activity('runtime_status', event.phase);
         if (event.phase === 'turn_end') reason = event.reason;
-        if (event.phase === 'step_end' && event.usage && typeof event.usage === 'object') {
-          usageSeen = true;
+        if (event.phase === 'step_end') {
+          steps++;
           for (const key of ['inputTokens', 'outputTokens', 'totalTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens']) {
-            if (Number.isFinite(event.usage[key]) && event.usage[key] >= 0) totals[key] = (totals[key] || 0) + event.usage[key];
+            if (!Number.isSafeInteger(event.usage?.[key]) || event.usage[key] < 0) continue;
+            totals[key] = (totals[key] || 0) + event.usage[key];
+            reportedSteps[key] = (reportedSteps[key] || 0) + 1;
           }
         }
       } else if (event.type === 'final') {
@@ -162,13 +164,17 @@ async function main() {
   const failed = exitCode !== 0 || runtimeError || reason?.kind !== 'completed' || !final?.trim() || !requestConfirmed;
   if (failed) notes.push('DeepSeek did not complete the task; inspect the structured runtime outcome.');
   const failure = failed ? classifyFailure(reason?.error || runtimeError || {}) : null;
+  // Keep observed subtotals for diagnostics, but flag missing steps so a
+  // partly reported run cannot be compared as a complete token sample.
+  const usage = Object.keys(totals).length ? totals : null;
+  if (Object.values(reportedSteps).some(n => n !== steps)) usage.stepCoverage = { steps, reportedSteps };
   const result = { jobId: state.id, worker: 'deepseek', sessionId, response: final?.trim() ? final : notes.join('; '), notes,
     model: { providerId: state.provider, modelId: state.model, options: { reasoningLevel: state.effort } },
     effortEvidence: effortEvidence(state, { parameter: 'agent-default-model.reasoningEffort', supportedLevels: selected.reasoning_levels,
       runtimeConfirmed: requestConfirmed && state.effort !== 'provider-default' ? state.effort : null,
       confirmationSource: requestConfirmed ? 'DeepSeek durable request/header' : null }),
     modelVerification: requestConfirmed ? 'DeepSeek durable request/header (not provider confirmation)' : 'unverified',
-    providerLabel: 'DeepSeek Harness / ' + state.provider, usage: usageSeen ? totals : null, failure,
+    providerLabel: 'DeepSeek Harness / ' + state.provider, usage, failure,
     projection: { status: notes.length ? 'error' : 'idle' } };
   fs.writeFileSync(path.join(job, 'adapter-result.json'), JSON.stringify(result), { mode: 0o600 });
   progress.finish(notes.length > 0); progress.close();

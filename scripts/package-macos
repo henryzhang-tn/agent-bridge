@@ -1,0 +1,79 @@
+#!/bin/bash
+# Package the tested macOS build, matching Flutter Web assets and staged plugin.
+# The only downloaded input is an official Node archive with a pinned SHA-256.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ $# != 1 || $1 != /* || $(uname -sm) != 'Darwin arm64' ]]; then
+  echo 'Usage on Apple Silicon: scripts/package-macos /absolute/new-output-directory' >&2
+  exit 2
+fi
+out=$1
+mkdir "$out"
+work=$(mktemp -d "${TMPDIR:-/tmp}/agent-bridge-release.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+export COPYFILE_DISABLE=1
+version=$(node -p 'require("./plugins/agent-bridge/plugin.json").version')
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+sourceApp='panel/build/macos/Build/Products/Release/Agent Bridge.app'
+app="$work/image/Agent Bridge.app"
+runtime="$app/Contents/Resources/bridge"
+web=panel/build/web
+[[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$sourceApp/Contents/Info.plist") == "$version" ]]
+[[ $(node -p 'require("./panel/build/web/version.json").version') == "$version" ]]
+[[ -s $web/NotoSansSC.ttf && -s $web/OFL.txt && -s $web/assets/NOTICES && -s $web/main.dart.js ]]
+# Never copy a working tree recursively. Ignored jobs may be nested in scripts.
+git diff --exit-code --quiet -- plugins/agent-bridge .claude-plugin panel scripts LICENSE README.md CHANGELOG.md
+tree=$(git write-tree)
+kit="$work/kit/agent-bridge"
+mkdir -p "$kit" "$work/image"
+git archive "$tree" -- plugins/agent-bridge .claude-plugin scripts/host-config.mjs LICENSE README.md CHANGELOG.md panel/README.md | tar -xf - -C "$kit"
+[[ -f "$kit/plugins/agent-bridge/scripts/panel-log/index.mjs" ]]
+[[ -z $(find "$kit" \( -name .agent-bridge -o -name .env -o -name '*.log' -o -type l \) -print -quit) ]]
+(cd "$work/kit" && zip -X -q -r "$out/agent-bridge-plugin-$version.zip" agent-bridge)
+
+nodeName=node-v22.24.0-darwin-arm64
+archive=${NODE_DARWIN_ARCHIVE:-$work/$nodeName.tar.gz}
+if [[ -z ${NODE_DARWIN_ARCHIVE:-} ]]; then
+  curl -fsSL --proto '=https' --proto-redir '=https' --max-time 900 "https://nodejs.org/dist/v22.24.0/$nodeName.tar.gz" -o "$archive"
+fi
+printf '%s  %s\n' 3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b "$archive" | shasum -a 256 -c -
+tar -xf "$archive" -C "$work" "$nodeName/bin/node" "$nodeName/LICENSE"
+codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "HX7739G8FX"' "$work/$nodeName/bin/node"
+ditto --noextattr --norsrc "$sourceApp" "$app"
+# Strip the Swift linker's per-object debug map before sealing the bundle.
+# Otherwise a release build can still carry absolute checkout paths.
+strip -S -x "$app/Contents/MacOS/Agent Bridge"
+mkdir -p "$runtime/bin" "$runtime/panel/build" "$runtime/plugins/agent-bridge"
+cp -R "$work/$nodeName" "$runtime/node"
+cp -R "$kit/plugins/agent-bridge/scripts" "$kit/plugins/agent-bridge/plugin.json" "$runtime/plugins/agent-bridge/"
+cp "$kit/LICENSE" "$runtime/"
+# Include only generated Flutter assets, licence notices and the local font.
+dest="$runtime/panel/build/web"
+mkdir -p "$dest"
+for asset in index.html main.dart.js flutter.js flutter_bootstrap.js version.json NotoSansSC.ttf OFL.txt \
+    assets/{NOTICES,AssetManifest.bin,AssetManifest.bin.json,FontManifest.json} \
+    assets/fonts/{MaterialIcons-Regular.otf,fallback/Roboto-Regular.ttf} \
+    assets/shaders/{ink_sparkle,stretch_effect}.frag \
+    canvaskit/{,chromium/,webparagraph/}canvaskit.{js,wasm}; do
+  mkdir -p "$dest/$(dirname "$asset")"
+  cp "$web/$asset" "$dest/$asset"
+done
+[[ -z $(find "$runtime" \( -name .agent-bridge -o -name '*.log' -o -name '*.pem' -o -type l \) -print -quit) ]]
+clang -arch arm64 -mmacosx-version-min=12.0 -O2 -Wall -Wextra -Werror -framework Foundation scripts/macos-pty.m -o "$runtime/bin/bridge-pty"
+codesign --force --sign - --timestamp=none "$runtime/bin/bridge-pty"
+# Keep the official Node signature intact. Sign the local app only after its
+# resources and native helper have been finalized. This is not notarization.
+codesign --force --sign - --timestamp=none "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
+codesign --verify --strict "$runtime/node/bin/node"
+if LC_ALL=C grep -aFrl -e "$PWD/" -e "$HOME/" "$app/Contents"; then
+  echo 'Unexpected build path in distribution' >&2
+  exit 1
+fi
+[[ $("$runtime/node/bin/node" -p 'process.arch') == arm64 ]]
+[[ -s "$app/Contents/Frameworks/App.framework/Resources/flutter_assets/NOTICES.Z" ]]
+ln -s /Applications "$work/image/Applications"
+cp "$kit/panel/README.md" "$work/image/README.md"
+hdiutil create -quiet -fs HFS+ -volname "Agent Bridge $version" -srcfolder "$work/image" -format UDZO "$out/Agent-Bridge-$version-macOS-arm64.dmg"
+hdiutil verify -quiet "$out/Agent-Bridge-$version-macOS-arm64.dmg"
+(cd "$out" && shasum -a 256 ./*.dmg ./*.zip | sed 's#  \./#  #' > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)

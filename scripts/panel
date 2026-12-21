@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+BRIDGE_PANEL_NODE=$(command -v node)
+repo=$(cd -- "$(dirname "$0")/.." && pwd -P)
+export BRIDGE_PANEL_DEMO=0
+if [ "$#" = 1 ] && [ "$1" = --demo ]; then
+  export BRIDGE_PANEL_DEMO=1
+  BRIDGE_PANEL_PROJECT=$("$BRIDGE_PANEL_NODE" "$repo/tests/fixtures/panel-example.mjs")
+  echo "Synthetic data, real local shell. Temporary project: $BRIDGE_PANEL_PROJECT" >&2
+elif [ "$#" = 1 ] && [ -d "$1" ]; then
+  BRIDGE_PANEL_PROJECT=$(cd -- "$1" && pwd -P)
+else
+  echo 'Usage: scripts/panel /path/to/authorized/project | --demo' >&2
+  exit 2
+fi
+BRIDGE_PANEL_SERVER="$repo/plugins/agent-bridge/scripts/panel-server.mjs"
+cd "$repo/panel"
+app="build/macos/Build/Products/Release/Agent Bridge.app/Contents/MacOS/Agent Bridge"
+if [ ! -x "$app" ] || [ -n "$(find lib macos/Runner pubspec.yaml pubspec.lock -type f -newer "$app" -print -quit)" ]; then
+  flutter build macos --release
+fi
+export BRIDGE_PANEL_NODE BRIDGE_PANEL_SERVER BRIDGE_PANEL_PROJECT
+exec "$app"

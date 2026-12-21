@@ -7,7 +7,7 @@
     {
       "name": "agent-bridge",
       "source": "./plugins/agent-bridge",
-      "version": "0.2.5",
+      "version": "0.3.0",
       "description": "Quality-first task dispatch with structured handoff and recorded acceptance."
     }
   ]

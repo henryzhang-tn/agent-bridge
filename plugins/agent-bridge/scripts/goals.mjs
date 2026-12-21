@@ -397,7 +397,7 @@ async function create(args, call) {
     const g = { schema: 1, ...contract, delegation_level: level(args), goal: dir, host: hostName(), contract_fingerprint: digest(contract),
       created_at: Date.now(), updated_at: Date.now(), status: 'ready', steps: [], operations: {}, messages: [], reviews: [],
       events: [], no_progress: 0, context_version: 1, shared_context: { facts: [], decisions: [], open_questions: [], summary: args.context }, review: null };
-    g.last_progress_snapshot = snapshot(g);
+    g.initial_snapshot = g.last_progress_snapshot = snapshot(g);
     save(g, 'created');
     return { ...response(g, g.last_progress_snapshot), reused: false };
   });

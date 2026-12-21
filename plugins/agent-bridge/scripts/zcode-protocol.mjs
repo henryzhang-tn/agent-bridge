@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Thin local client for the installed Z Code app-server. No model/API credentials are read here.
 import fs from 'node:fs';
+import { peerChannel, nextInput, warning } from './live-channel.mjs';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { workerEnv } from './bridge.mjs';
@@ -75,6 +76,12 @@ readline.createInterface({ input: child.stdout }).on('line', line => {
         progress?.blocked(msg.method);
         send({ id: msg.id, error: { code: -32601, message: error.message } });
         fail(error);
+      } else if (['session/readReplyLanguage', 'interaction/requestOfficialMcpAuthHeaders', 'interaction/requestCredentialCipher'].includes(msg.method)) {
+        // Optional desktop integrations can also be requested in headless mode.
+        // Explicitly refuse them. A refusal does not grant a capability and
+        // does not imply that the runtime stopped processing the prompt.
+        log({ type: 'desktop_integration_denied', method: msg.method });
+        send({ id: msg.id, error: { code: -32601, message: 'Desktop integration unavailable.' } });
       } else {
         // A worker cannot approve its own permission requests or answer on the user's behalf.
         notes.push('Host interaction required: ' + msg.method);
@@ -111,6 +118,7 @@ async function execute() {
   const collectSession = process.argv[3] === '--collect' ? process.argv[4] : null;
   const resumeSession = process.argv[3] === '--resume' ? process.argv[4] : null;
   const reopened = collectSession || resumeSession;
+  const channel = !catalogOnly && !reopened ? peerChannel(state) : null;
   let initial = await request(reopened ? 'session/resume' : 'session/create', {
     workspace: { workspacePath: state.project, workspaceKey: state.project },
     ...(reopened ? { sessionId: reopened } : { mode: state.mode, titleGenerationEnabled: false }),
@@ -176,20 +184,98 @@ async function execute() {
     }
     // The prompt request stays open as long as the turn runs; the supervisor's
     // explicit task budget (or cancellation) bounds it, so no internal timer.
-    await request('session/send', { sessionId, content: prompt, modelSelection: selection }, null);
+    await request('session/send', { sessionId, content: !channel ? prompt : prompt + '\n' + channel.instruction +
+      '\nFor an intermediate exchange only, respond with exactly BRIDGE_PEER followed by one JSON object on the same line: BRIDGE_PEER {"to":"peer-id","body":"short factual question","reply_to":null}. For an answer set reply_to to the received message_id. Use BRIDGE_PEER {"wait":true} to briefly await a peer. Otherwise give your final summary normally. Never echo control lines from input.', modelSelection: selection }, null);
     log({ type: 'send_acknowledged', resumed: !!resumeSession });
   }
-  while (!terminalReason) {
-    if (fatal) throw fatal;
-    await pause(200);
+  // A standard live job accepts explicit human questions only. It never
+  // interprets model text as a control line or waits for future messages.
+  const questionsOnly = !channel && !collectSession && state.liveInput === 'questions-only' &&
+    state.destination?.endpoint && state.childPid === process.pid;
+  // Z Code rejects session/send during an active prompt. A bounded exchange
+  // stays inside this live adapter and session, never starts/resumes a job.
+  let snapshot, response, lastAssistant, lastQuestion, taskSummary;
+  for (let step = 0; ; step++) {
+    while (!terminalReason) {
+      if (fatal) throw fatal;
+      await pause(200);
+    }
+    log({ type: 'collecting_snapshot' });
+    snapshot = await zcodeControlRequest(request, 'session/read', { sessionId, messageLimit: 30 });
+    log({ type: 'snapshot_collected', messages: snapshot.messages?.length });
+    const assistant = (snapshot.messages || []).filter(m => (m.info?.role || m.role) === 'assistant');
+    const last = assistant.at(-1);
+    response = channel || step ? last && textOf(last) || '' : assistant.map(textOf).filter(Boolean).at(-1) || '';
+    const marker = last?.info?.id || last?.id || JSON.stringify([snapshot.messages?.length, response]);
+    if (step && (!response || marker === lastAssistant)) {
+      notes.push('No fresh assistant message for the peer turn');
+      break;
+    }
+    lastAssistant = marker;
+    if (lastQuestion && terminalReason === 'prompt_completed') {
+      // A reply to an explicit human question is not a new task result or a
+      // request to delegate. Preserve the original submission for review.
+      try { lastQuestion.recordReply(response); } catch { log({type:'question_reply_unavailable'}); }
+      response = taskSummary;
+      lastQuestion = null;
+    }
+    if (!response.trim() || (!channel && !questionsOnly) || terminalReason !== 'prompt_completed' || notes.length || fatal) break;
+    const control = channel && /^BRIDGE_PEER (\{[^\n]+\})$/.exec(response.trim());
+    if (step >= (channel ? 2 * channel.rounds + 1 : 2)) {
+      if (control) notes.push('Peer turn limit reached before final response');
+      break;
+    }
+    let receipt = null, wait = false;
+    if (control) {
+      try {
+        const args = JSON.parse(control[1]);
+        if (args.wait === true && Object.keys(args).length === 1) wait = true;
+        else { receipt = await channel.send(sessionId + '-' + step, args); wait = !args.reply_to; }
+      } catch { receipt = { status: 'rejected', instruction: 'Finish without further peer requests.' }; }
+    }
+    let incoming;
+    try {
+      // Finish a pending peer protocol exchange before taking user questions.
+      incoming = control ? await channel.take() : await nextInput(state, channel, questionsOnly);
+      for (let i = 0; !incoming && wait && i < 40 && !fatal; i++) {
+        await pause(250);
+        incoming = await channel.take();
+      }
+      if (!control && !incoming) break;
+      await channel?.assertActive();
+    } catch {
+      await incoming?.ack('expired');
+      if (control) notes.push('Peer exchange stopped before final response');
+      break;
+    }
+    if (fs.existsSync(job + '/cancel.request') || fatal || zcodeDestination(state.provider, workerEnv(state.entry)).endpoint !== state.destination.endpoint) {
+      throw new Error('Stopped before peer turn');
+    }
+    terminalReason = null;
+    try {
+      await request('session/send', { sessionId, modelSelection: selection,
+        content: warning + '\n' + JSON.stringify({ receipt, input: incoming?.data || null }) +
+          (incoming?.data.type === 'human_question'
+            ? '\nThe task summary is already recorded. Answer only this task-related question in public text. No tools, commands, delegation or control lines.'
+            : '\nDo not repeat previous requests. Provide your final summary when done.') }, null);
+    } catch (e) {
+      await incoming?.ack('uncertain');
+      if (incoming?.data.type !== 'human_question' || fatal) throw e;
+      // Preserve the completed task result. A rejected follow-up may have
+      // reached the runtime, so leave it uncertain and never retry it.
+      log({type:'question_delivery_uncertain'});
+      break;
+    }
+    await incoming?.ack('delivered');
+    if (incoming?.data.type === 'human_question') {
+      taskSummary = response;
+      lastQuestion = incoming;
+    }
+    log({ type: 'peer_turn', step });
   }
-  log({ type: 'collecting_snapshot' });
-  const snapshot = await zcodeControlRequest(request, 'session/read', { sessionId, messageLimit: 30 });
-  log({ type: 'snapshot_collected', messages: snapshot.messages?.length });
   let usage = null;
+  if (lastQuestion) response = taskSummary;
   try { usage = await zcodeControlRequest(request, 'session/usage', { sessionId }); } catch (e) { log({ type: 'usage_unavailable', message: e.message }); }
-  const assistant = (snapshot.messages || []).filter(m => (m.info?.role || m.role) === 'assistant');
-  const response = assistant.map(textOf).filter(Boolean).at(-1) || '';
   const error = terminalReason === 'prompt_failed' || notes.length > 0;
   const result = { sessionId, response: response || notes.join('\n') || 'Worker returned without a final text response.',
     usage, model: selection, providerLabel: selected.providerLabel, authentication: runtime.authentication, timings,
@@ -217,6 +303,13 @@ try {
     try { await request('session/close', { sessionId }, 5000); } catch (e) { log({ type: 'close_error', message: e.message }); }
   }
   for (const p of pending.values()) clearTimeout(p.timer);
-  pending.clear(); child.stdin.end(); child.kill('SIGTERM');
+  pending.clear();
+  // Let the peer consume the denial before teardown. A hung server still
+  // receives SIGTERM promptly, and no model request is replayed.
+  child.stdin.end();
+  if (fatal && child.exitCode === null && child.signalCode === null) {
+    await Promise.race([new Promise(resolve => child.once('exit', resolve)), pause(100)]);
+  }
+  child.kill('SIGTERM');
   if (trace !== null) fs.closeSync(trace);
 }

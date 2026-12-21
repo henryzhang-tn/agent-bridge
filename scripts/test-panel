@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../panel"
+exec flutter test integration_test/desktop_test.dart -d macos \
+  "--dart-define=PANEL_SCREENSHOTS=${PANEL_SCREENSHOTS:-}" \
+  "--dart-define=PANEL_NODE=$(command -v node)" \
+  "--dart-define=PANEL_SERVER=$(cd .. && pwd -P)/plugins/agent-bridge/scripts/panel-server.mjs"
