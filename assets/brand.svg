@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Agent Bridge</title>
+  <rect width="64" height="64" rx="17" fill="#087660"/>
+  <g fill="none" stroke-width="7" stroke-linecap="round">
+    <path d="M12 48 27 18Q32 8 37 18L52 48" stroke="#fff"/>
+    <path d="M12 48Q32 25 52 48" stroke="#80eac7"/>
+  </g>
+  <g fill="#80eac7">
+    <circle cx="12" cy="48" r="6"/>
+    <circle cx="52" cy="48" r="6"/>
+  </g>
+</svg>

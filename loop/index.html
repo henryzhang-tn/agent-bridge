@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Agent Loop — Agent Bridge</title>
   <meta name="description" content="了解 Agent Bridge 的目标导向协作。从下放强度和方案审核，到串行推进、并行集成、返修与整体验收。">
-  <meta name="theme-color" content="#151411">
+  <meta name="theme-color" content="#ffffff">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Agent Loop — Agent Bridge">
   <meta property="og:description" content="串行推进、并行集成、返修与整体验收。">
   <meta property="og:url" content="https://henryzhang-tn.github.io/agent-bridge/loop/">
   <meta property="og:image" content="https://henryzhang-tn.github.io/agent-bridge/assets/diagrams/agent-loop-flow.png">
   <link rel="canonical" href="https://henryzhang-tn.github.io/agent-bridge/loop/">
-  <link rel="icon" type="image/png" href="../assets/icon.png">
+  <link rel="icon" type="image/svg+xml" href="../assets/brand.svg">
   <link rel="stylesheet" href="../styles.css">
   <link rel="stylesheet" href="../motion.css">
   <link rel="stylesheet" href="./loop.css">
@@ -23,12 +23,13 @@
   <a class="skip-link" href="#main">跳转到正文</a>
   <header class="site-header">
     <div class="shell navigation">
-      <a class="brand" href="../" aria-label="Agent Bridge 首页"><span class="brand-mark" aria-hidden="true"><i></i></span>Agent Bridge</a>
+      <a class="brand" href="../" aria-label="Agent Bridge 首页"><span class="brand-mark" aria-hidden="true"></span>Agent Bridge</a>
       <nav aria-label="站点导航">
         <a href="../">概览</a>
+        <a href="../#client">客户端</a>
         <a href="./" aria-current="page">协作流程</a>
-        <a href="../#start">快速开始</a>
-        <a class="nav-doc" href="https://github.com/henryzhang-tn/agent-bridge#怎么使用">文档 <span aria-hidden="true">↗</span></a>
+        <a href="../#start">安装与下载</a>
+        <a class="nav-doc" href="https://github.com/henryzhang-tn/agent-bridge/tree/v0.3.0#怎么使用">文档 <span aria-hidden="true">↗</span></a>
       </nav>
     </div>
   </header>
@@ -152,6 +153,7 @@
               </div>
             </div>
             <p class="chart-feedback"><span aria-hidden="true">↶</span><strong>某项未通过</strong> 沿用原任务约定重新认领，只返修对应任务，保留旧尝试和产物。</p>
+            <p class="chart-note">默认由主 Agent 转交消息。开启混合协作后，同一并行目标内已授权、读取范围相同且同时运行的 Codex 或 Z Code 任务可以限轮互问。最终仍由主 Agent 验收。</p>
             <div class="chart-end">
               <p class="chart-note">宿主亲自修改代码时，由另一个只读 Worker 核验同一份产物。</p>
               <a class="diagram-step-link" href="#parallel-diagram">看完整并行流程图 <span aria-hidden="true">↓</span></a>
@@ -188,7 +190,7 @@
         <aside class="design-gate" aria-label="high 和 max 的设计审核">
           <span class="gate-marker" aria-hidden="true">↳</span>
           <div><h3><code>high</code> 和 <code>max</code> 有设计审核</h3><p>先让 Worker 提交只读方案，宿主核对它是否覆盖每条验收标准。实现绑定获批的方案版本，最终仍需验证集成后的结果。</p></div>
-          <a href="https://github.com/henryzhang-tn/agent-bridge/blob/main/plugins/agent-bridge/GOAL_LOOP.md#下放强度和设计审核">查看审核协议 <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/henryzhang-tn/agent-bridge/blob/v0.3.0/plugins/agent-bridge/GOAL_LOOP.md#下放强度和设计审核">查看审核协议 <span aria-hidden="true">↗</span></a>
         </aside>
       </div>
     </section>
@@ -260,7 +262,7 @@
         <div>
           <h2 id="loop-start-title">创建你的第一个目标</h2>
           <p>在已安装插件的宿主会话里输入示例，把目标、修改范围、预算和验收步骤换成自己的任务。</p>
-          <a class="button button-primary" href="https://github.com/henryzhang-tn/agent-bridge/blob/main/plugins/agent-bridge/GOAL_LOOP.md">阅读完整文档 <span aria-hidden="true">↗</span></a>
+          <a class="button button-primary" href="https://github.com/henryzhang-tn/agent-bridge/blob/v0.3.0/plugins/agent-bridge/GOAL_LOOP.md">阅读完整文档 <span aria-hidden="true">↗</span></a>
         </div>
         <div>
           <div class="terminal install-terminal">
@@ -289,8 +291,8 @@
 
   <footer class="site-footer dark">
     <div class="shell footer-inner">
-      <a class="brand" href="../"><span class="brand-mark" aria-hidden="true"><i></i></span> Agent Bridge</a>
-      <span><a href="https://github.com/henryzhang-tn/agent-bridge/blob/main/LICENSE">MIT License</a><a href="https://github.com/henryzhang-tn/agent-bridge">GitHub <span aria-hidden="true">↗</span></a></span>
+      <a class="brand" href="../"><span class="brand-mark" aria-hidden="true"></span> Agent Bridge</a>
+      <span><a href="https://github.com/henryzhang-tn/agent-bridge/blob/v0.3.0/LICENSE">MIT License</a><a href="https://github.com/henryzhang-tn/agent-bridge">GitHub <span aria-hidden="true">↗</span></a></span>
     </div>
   </footer>
 </body>

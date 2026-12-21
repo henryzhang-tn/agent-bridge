@@ -1,13 +1,12 @@
-const homeNav = document.querySelector('[data-home-nav]');
-const startNav = document.querySelector('[data-start-nav]');
+const homeNav = document.querySelector('.landing nav a[href="./"]');
 
-if (homeNav && startNav) {
+if (homeNav) {
+  const links = [...document.querySelectorAll('.navigation nav a')];
   function updateNavigation() {
-    const atStart = window.location.hash === '#start';
-    (atStart ? homeNav : startNav).removeAttribute('aria-current');
-    (atStart ? startNav : homeNav).setAttribute('aria-current', atStart ? 'location' : 'page');
+    const current = links.find(link => link.hash && link.hash === location.hash) || homeNav;
+    for (const link of links) link.removeAttribute('aria-current');
+    current.setAttribute('aria-current', current === homeNav ? 'page' : 'location');
   }
-
   updateNavigation();
   window.addEventListener('hashchange', updateNavigation);
 }
@@ -64,3 +63,41 @@ copy.addEventListener('click', async () => {
     status.textContent = '命令已选中，可以手动复制。';
   }
 });
+
+const viewer = document.querySelector('.diagram-dialog');
+const viewerTitle = document.getElementById('diagram-dialog-title');
+const viewerImage = viewer.querySelector('img');
+const viewerOriginal = viewer.querySelector('.dialog-original');
+const viewerZoom = viewer.querySelector('.dialog-zoom');
+const viewport = viewer.querySelector('.dialog-scroll');
+
+function setZoom(enabled) {
+  viewport.classList.toggle('is-zoomed', enabled);
+  viewerZoom.setAttribute('aria-pressed', String(enabled));
+  viewerZoom.textContent = enabled ? '适应窗口' : '放大';
+  viewport.scrollLeft = 0;
+  viewport.scrollTop = 0;
+}
+
+if (typeof viewer.showModal === 'function') {
+  document.querySelectorAll('[data-diagram-title]').forEach(link => {
+    link.addEventListener('click', event => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const thumbnail = link.querySelector('img');
+      viewerTitle.textContent = link.dataset.diagramTitle;
+      viewerImage.src = link.href;
+      viewerImage.classList.toggle('portrait', thumbnail.height > thumbnail.width);
+      viewerImage.alt = thumbnail.alt;
+      viewerOriginal.href = link.href;
+      setZoom(false);
+      viewer.showModal();
+    });
+  });
+
+  viewerZoom.addEventListener('click', () => setZoom(!viewport.classList.contains('is-zoomed')));
+  viewer.querySelector('.dialog-close').addEventListener('click', () => viewer.close());
+  viewer.addEventListener('click', event => {
+    if (event.target === viewer) viewer.close();
+  });
+}
