@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Agent Bridge — 多 Agent 会话与跨工具协作</title>
-  <meta name="description" content="在 macOS 上与多个 Bot 讨论方案，由宿主 Agent 分派和验收跨工具任务，或授权执行中的 Agent 限轮互问。手机浏览器配对后可跟进进度。">
+  <meta name="description" content="在 Mac 上与多个 Bot 讨论方案，由宿主 Agent 分派和验收跨工具任务，或授权执行中的 Agent 限轮互问。通过 iOS 或 Android 浏览器与 Mac 配对，查看进度、继续提问。">
   <meta name="theme-color" content="#ffffff">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Agent Bridge">
-  <meta property="og:description" content="集中查看已授权的会话、任务进度和验收记录。支持 macOS 和局域网配对的手机浏览器。">
+  <meta property="og:description" content="在 Mac 上管理会话、任务与验收。iOS 和 Android 通过浏览器在局域网内配对，随时跟进已授权的任务。">
   <meta property="og:url" content="https://henryzhang-tn.github.io/agent-bridge/">
   <meta property="og:image" content="https://henryzhang-tn.github.io/agent-bridge/assets/desktop-inbox.png">
   <link rel="canonical" href="https://henryzhang-tn.github.io/agent-bridge/">
@@ -28,9 +28,10 @@
       <nav aria-label="站点导航">
         <a href="./" aria-current="page">概览</a>
         <a href="./#modes">协作模式</a>
-        <a href="./#client">客户端</a>
+        <a href="./#client" aria-label="Mac 客户端">Mac<span class="nav-extra">&nbsp;客户端</span></a>
+        <a href="./#mobile">移动端</a>
         <a href="./loop/">协作流程</a>
-        <a href="./#start">安装与下载</a>
+        <a href="./#start" aria-label="安装与下载"><span class="nav-extra">安装与</span>下载</a>
         <a class="nav-doc" href="https://github.com/henryzhang-tn/agent-bridge/tree/v0.3.0#怎么使用">文档 <span aria-hidden="true">↗</span></a>
       </nav>
     </div>
@@ -40,11 +41,11 @@
     <section class="landing-intro" id="intro" aria-labelledby="hero-title">
       <div class="shell hero">
         <div class="hero-copy">
-          <p class="eyebrow">macOS 客户端 <span>·</span> 开源 MCP 插件</p>
+          <p class="eyebrow">Mac 客户端 <span>·</span> iOS 与 Android 网页版</p>
           <h1 id="hero-title">在一个窗口跟进<br><strong>多 Agent 协作</strong></h1>
           <p class="hero-summary">与多个 Bot 讨论方案，让宿主 Agent 分派跨工具任务。需要边做边确认时，开启混合协作，让执行中的 Agent 直接交流。</p>
           <div class="hero-actions">
-            <a class="button button-primary" href="#start">获取 macOS 客户端 <span aria-hidden="true">↓</span></a>
+            <a class="button button-primary" href="#start">获取客户端 <span aria-hidden="true">↓</span></a>
             <a class="button button-secondary" href="#modes">对比协作模式 <span aria-hidden="true">↓</span></a>
           </div>
         </div>
@@ -120,32 +121,81 @@
     <section class="landing-client" id="client" aria-labelledby="client-title">
       <div class="shell client-grid">
         <div>
-          <h2 id="client-title">会话、进度与验收</h2>
+          <p class="eyebrow">Mac 客户端</p>
+          <h2 id="client-title">集中管理会话与任务</h2>
           <dl>
             <div>
-              <dt>只读预览，按需引用</dt>
-              <dd>在电脑上预览并勾选本机可读取的 Codex、Z Code 原生会话。可将选段引用到新对话，确认后发送，不会改写原会话。</dd>
+              <dt>选择项目和会话</dt>
+              <dd>启动后点「选择项目文件夹」，打开工作目录。在「设备与授权」中，用「本机预览」核对可读取的 Codex、Z Code 原生会话，再勾选要共享的内容。</dd>
             </div>
             <div>
-              <dt>向运行中的任务提问</dt>
-              <dd>选中标有「可提问」的 Codex 或 Z Code 任务，核对接收方后发送。普通任务也可点名追问，无需开启混合模式。模型调用可能产生费用。</dd>
+              <dt>引用历史，向运行中的任务提问</dt>
+              <dd>回到「聊天」，在只读历史中选中文字，点「引用选段」。要引用整条消息，点「引用到新对话」。选择标有「可提问」的 Codex 或 Z Code 任务，核对草稿后发送，无需开启混合模式。</dd>
+            </div>
+            <div>
+              <dt>在任务目录中验证结果</dt>
+              <dd>在「任务与终端」搜索目标或任务，点「打开独立终端」，在对应工作区运行本机命令。终端仅在 Mac 上可用。</dd>
             </div>
             <div>
               <dt>核对用量和验收耗时</dt>
               <dd>「用量与效率」分列模型实报和消息估算。同等条件下，集中调度和混合协作的并行目标均通过验收后，才能比较耗时。结果仅代表这组任务，无法推算总费用。</dd>
             </div>
           </dl>
-          <a class="button button-secondary" href="#start">前往客户端下载 <span aria-hidden="true">↓</span></a>
+          <div class="download-links">
+            <a class="button button-secondary" href="#start">下载 Mac 客户端 <span aria-hidden="true">↓</span></a>
+            <a class="pairing-guide" href="#mobile">手机配对指南 <span aria-hidden="true">↓</span></a>
+          </div>
         </div>
-        <div class="client-pairing">
-          <a class="screenshot" href="./assets/mobile-chat.png" data-diagram-title="手机浏览器 · 演示数据" aria-label="放大查看手机浏览器演示界面">
-            <img src="./assets/mobile-chat.png" width="390" height="844" loading="lazy" alt="手机浏览器显示同一协作会话中的点名提问和回复">
+        <figure class="mac-preview">
+          <a class="screenshot" href="./assets/desktop-access.png" data-diagram-title="Mac · 设备与授权 · 演示数据" aria-label="放大查看 Mac 的设备与授权界面">
+            <img src="./assets/desktop-access.png" width="1140" height="740" loading="lazy" alt="Mac 的设备与授权页面左侧可勾选会话，右侧可开启手机配对">
           </a>
+          <figcaption>设备与授权 · 演示数据 · 点击放大</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="landing-mobile" id="mobile" aria-labelledby="mobile-title">
+      <div class="shell">
+        <div class="client-grid">
           <div>
-            <h3>在手机上跟进</h3>
-            <p>电脑与手机连接同一可信局域网，在电脑的「设备与授权」中选择共享内容并开启配对。</p>
-            <p>手机浏览器打开电脑显示的 HTTPS 地址，核对证书后输入一次性配对码，即可查看授权会话和进度。</p>
-            <p>可在电脑上撤销访问。任务工作区终端仅在桌面提供。</p>
+            <p class="eyebrow">移动端 <span>·</span> iOS 与 Android 网页版</p>
+            <h2 id="mobile-title">用手机连接 Mac</h2>
+            <p class="mobile-intro">配对后可在浏览器中查看进度、继续提问，无需安装应用。请保持 <a href="#start">Mac 客户端</a> 运行，并将两台设备接入同一可信局域网。</p>
+            <ol class="pairing-steps">
+              <li><strong>在 Mac 上开启配对</strong>进入「设备与授权」，勾选要共享的会话或任务。点「开启手机配对」，再点「确认开启」，界面会显示访问地址和一次性配对码。</li>
+              <li><strong>用手机浏览器打开地址</strong>在手机浏览器输入 Mac 显示的完整 HTTPS 地址，包含端口。对照 Mac 上的 SHA-256 指纹核对证书。若无法核对或浏览器不信任证书，请先配置受信证书。</li>
+              <li><strong>输入配对码，打开会话</strong>在「连接到电脑」页面填写设备名称和一次性配对码，点「配对并打开会话」。配对码有效期为 3 分钟。</li>
+            </ol>
+            <a class="pairing-guide" href="https://github.com/henryzhang-tn/agent-bridge/blob/v0.3.0/panel/README.md#手机配对与撤销">证书配置与配对说明 <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="client-pairing">
+            <figure>
+              <a class="screenshot" href="./assets/mobile-pair.png" data-diagram-title="移动端 · 连接到电脑 · 演示数据" aria-label="放大查看手机配对界面">
+                <img src="./assets/mobile-pair.png" width="390" height="844" loading="lazy" alt="手机配对页面包含设备名称、一次性配对码和配对并打开会话按钮">
+              </a>
+              <figcaption>连接到电脑</figcaption>
+            </figure>
+            <figure>
+              <a class="screenshot" href="./assets/mobile-chat.png" data-diagram-title="移动端 · 协作会话 · 演示数据" aria-label="放大查看手机会话界面">
+                <img src="./assets/mobile-chat.png" width="390" height="844" loading="lazy" alt="手机浏览器显示同一协作会话中的点名提问和回复">
+              </a>
+              <figcaption>查看协作会话</figcaption>
+            </figure>
+          </div>
+        </div>
+        <div class="mobile-actions">
+          <div>
+            <h3>跟进任务</h3>
+            <p>在「聊天」搜索会话、平台或 Bot，筛选「进行中」。打开会话，点底部任务条或右上角的「会话详情」，查看执行进度、变更文件和用量。</p>
+          </div>
+          <div>
+            <h3>点名提问</h3>
+            <p>在可提问的群聊中点「点名一个 Bot」，选择接收方，输入问题并发送。核对接收方和消息内容后点「确认发送」。模型调用可能产生费用。</p>
+          </div>
+          <div>
+            <h3>重新配对或断开</h3>
+            <p>刷新网页或配对码过期后，在 Mac 上点「生成新码」。单次授权最长 8 小时。点设备旁的「撤销」可断开该设备，点「停止访问」可断开全部设备。</p>
           </div>
         </div>
       </div>
@@ -389,9 +439,17 @@
             </div>
             <p class="signing-note">应用仅有本地临时签名，未使用 Developer ID 签名，未经 Apple 公证。macOS 可能阻止打开。</p>
           </div>
+          <div class="mobile-install">
+            <h3>iOS 与 Android</h3>
+            <p>移动网页版 · 无需单独安装</p>
+            <div class="download-links">
+              <a class="button button-secondary" href="#mobile">查看配对步骤 <span aria-hidden="true">↑</span></a>
+            </div>
+            <p class="signing-note">在同一可信局域网内，用手机浏览器打开 Mac 显示的地址。</p>
+          </div>
           <div class="plugin-download">
             <h3>跨工具协作插件</h3>
-            <p>跨工具派发前，请在宿主中安装。</p>
+            <p>在宿主中单独安装开源 MCP 插件。</p>
             <div class="download-links">
               <a class="button button-secondary" href="https://github.com/henryzhang-tn/agent-bridge/releases/download/v0.3.0/agent-bridge-plugin-0.3.0.zip">下载插件 ZIP <span aria-hidden="true">↓</span></a>
               <a href="https://github.com/henryzhang-tn/agent-bridge/tree/v0.3.0#怎么使用">宿主安装说明 <span aria-hidden="true">↗</span></a>
@@ -401,7 +459,7 @@
         <ol class="setup-steps" aria-label="客户端安装步骤">
           <li><strong>安装应用</strong>打开 DMG，将 Agent Bridge 拖入「应用程序」。客户端已内置 Node.js。</li>
           <li><strong>选择项目</strong>启动后点「选择项目文件夹」，在「设备与授权」勾选会话和任务。</li>
-          <li><strong>连接手机（可选）</strong>用手机浏览器打开电脑显示的地址，完成<a href="#client">局域网配对</a>即可使用，无需另行下载。</li>
+          <li><strong>连接手机（可选）</strong>点「开启手机配对」，在手机浏览器中输入一次性配对码。</li>
         </ol>
         <div class="developer-downloads">
           <article class="source-install" id="source">
