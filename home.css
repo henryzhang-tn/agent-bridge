@@ -296,25 +296,37 @@
   gap: 6px 18px;
 }
 .download-heading { justify-content: space-between; margin-bottom: clamp(22px, 3vw, 36px); }
-.client-install, .developer-downloads {
+.download-panel, .developer-downloads {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: clamp(28px, 5vw, 72px);
 }
-.client-install {
-  padding: clamp(23px, 3.2vw, 44px);
+.download-panel {
+  padding: clamp(22px, 2.6vw, 36px);
   border-radius: 16px;
   background: #eff8f4;
 }
+.plugin-download { border-left: 1px solid var(--tint-line); padding-left: clamp(24px, 4vw, 60px); align-self: stretch; }
+.plugin-download h3 { line-height: max(38px, 1.65em); }
 .client-install h3 { gap: 12px; }
 .client-install .brand-mark { width: 38px; height: 38px; }
 .quick-start h3 + p { margin-top: 9px; }
-.download-links { margin-block: 20px 16px; }
+.download-links { margin-top: 18px; }
 .quick-start .signing-note { max-width: 32em; font-size: 13px; }
-.setup-steps { list-style: none; margin: 0; padding: 0; counter-reset: setup; }
+.client-install .signing-note { margin-top: 12px; }
+.setup-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(20px, 3vw, 44px);
+  list-style: none;
+  margin: 0;
+  padding-block: clamp(28px, 3vw, 40px);
+  padding-inline: 0;
+  border-bottom: 1px solid var(--line-light);
+  counter-reset: setup;
+}
 .setup-steps li { padding-left: 42px; position: relative; font-size: 14px; }
-.setup-steps li + li { margin-top: 16px; }
 .setup-steps li::before {
   counter-increment: setup;
   content: counter(setup);
@@ -332,7 +344,8 @@
 }
 .setup-steps strong { display: block; color: var(--ink); font-size: 16px; }
 .setup-steps a { white-space: nowrap; }
-.developer-downloads { margin-top: clamp(32px, 4vw, 52px); }
+.developer-downloads { margin-top: clamp(28px, 3vw, 40px); }
+.developer-downloads article > p:last-child { margin-top: 12px; font-size: 14px; }
 .developer-downloads .install-terminal, .source-commands { margin: 18px 0 0; }
 .source-commands { padding: 8px 18px; border-radius: 8px; background: var(--paper); }
 .source-commands div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); padding-block: 10px; font-size: 14px; }
@@ -348,7 +361,8 @@
   .mode-map text { font-size: 16px; }
 }
 @media (max-width: 760px) {
-  .mode-grid, .client-install, .developer-downloads { grid-template-columns: minmax(0, 1fr); }
+  .mode-grid, .download-panel, .setup-steps, .developer-downloads { grid-template-columns: minmax(0, 1fr); }
+  .plugin-download { border-left: 0; padding-left: 0; border-top: 1px solid var(--tint-line); padding-top: 20px; }
   .mode-grid article + article, .developer-downloads article + article { border-top: 1px solid var(--line-light); padding-top: 24px; }
   .mode-map { max-height: 170px; padding-inline: 8px; }
   .work-rework { flex-direction: column; gap: 4px; }
@@ -356,8 +370,12 @@
 @media (max-width: 430px) {
   .download-heading { display: block; margin-bottom: 13px; }
   .download-links { gap: 4px 14px; margin-block: 14px; }
-  .client-install { padding-inline: 16px; }
+  .download-panel { padding-inline: 16px; gap: 20px; }
   .download-links .button { gap: 10px; padding-inline: 12px; }
+}
+@media (max-width: 370px) {
+  .client-install .download-links { column-gap: 8px; }
+  .client-install .button { gap: 6px; padding-inline: 9px; font-size: 13px; }
 }
 
 @media (min-width: 901px) and (max-height: 800px) {

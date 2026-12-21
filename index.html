@@ -135,6 +135,7 @@
               <dd>「用量与效率」分列模型实报和消息估算。同等条件下，集中调度和混合协作的并行目标均通过验收后，才能比较耗时。结果仅代表这组任务，无法推算总费用。</dd>
             </div>
           </dl>
+          <a class="button button-secondary" href="#start">前往客户端下载 <span aria-hidden="true">↓</span></a>
         </div>
         <div class="client-pairing">
           <a class="screenshot" href="./assets/mobile-chat.png" data-diagram-title="手机浏览器 · 演示数据" aria-label="放大查看手机浏览器演示界面">
@@ -377,32 +378,45 @@
           <h2 id="start-title">安装与下载</h2>
           <a href="https://github.com/henryzhang-tn/agent-bridge/releases/tag/v0.3.0">v0.3.0 发行说明 <span aria-hidden="true">↗</span></a>
         </div>
-        <div class="client-install">
-          <div>
-            <h3><span class="brand-mark" aria-hidden="true"></span>macOS 客户端</h3>
+        <div class="download-panel">
+          <div class="client-install">
+            <h3 id="client-download-title"><span class="brand-mark" aria-hidden="true"></span>macOS 客户端</h3>
             <p>Apple Silicon · macOS 12 及以上</p>
-            <div class="download-links">
+            <div class="download-links" role="group" aria-labelledby="client-download-title">
               <a class="button button-primary" href="https://github.com/henryzhang-tn/agent-bridge/releases/download/v0.3.0/Agent-Bridge-0.3.0-macOS-arm64.dmg">下载 DMG <span aria-hidden="true">↓</span></a>
-              <a href="https://github.com/henryzhang-tn/agent-bridge/releases/download/v0.3.0/SHA256SUMS.txt">SHA-256 校验值</a>
+              <a class="button button-secondary" href="https://github.com/henryzhang-tn/agent-bridge/archive/refs/tags/v0.3.0.zip">下载源码 ZIP <span aria-hidden="true">↓</span></a>
+              <a href="https://github.com/henryzhang-tn/agent-bridge/releases/download/v0.3.0/SHA256SUMS.txt">安装包 SHA-256</a>
             </div>
             <p class="signing-note">应用仅有本地临时签名，未使用 Developer ID 签名，未经 Apple 公证。macOS 可能阻止打开。</p>
           </div>
-          <ol class="setup-steps">
-            <li><strong>安装应用</strong>打开 DMG，将 Agent Bridge 拖入「应用程序」。</li>
-            <li><strong>选择项目</strong>启动后点「选择项目文件夹」，在「设备与授权」勾选会话和任务。</li>
-            <li><strong>连接手机（可选）</strong>客户端内置 Node.js 和手机网页。完成<a href="#client">局域网配对</a>后即可在手机浏览器访问。</li>
-          </ol>
-        </div>
-
-        <div class="developer-downloads">
-          <article class="plugin-install">
+          <div class="plugin-download">
             <h3>跨工具协作插件</h3>
-            <p>向宿主添加 Agent Bridge 需单独安装插件，准备 Node.js 22.13+、POSIX 环境和至少一个已配置的执行端。</p>
+            <p>跨工具派发前，请在宿主中安装。</p>
             <div class="download-links">
               <a class="button button-secondary" href="https://github.com/henryzhang-tn/agent-bridge/releases/download/v0.3.0/agent-bridge-plugin-0.3.0.zip">下载插件 ZIP <span aria-hidden="true">↓</span></a>
               <a href="https://github.com/henryzhang-tn/agent-bridge/tree/v0.3.0#怎么使用">宿主安装说明 <span aria-hidden="true">↗</span></a>
             </div>
-            <p>解压后进入 <code>agent-bridge</code> 目录。以下命令检查执行端并打印 Codex 的 MCP 配置，需手动合并。</p>
+          </div>
+        </div>
+        <ol class="setup-steps" aria-label="客户端安装步骤">
+          <li><strong>安装应用</strong>打开 DMG，将 Agent Bridge 拖入「应用程序」。客户端已内置 Node.js。</li>
+          <li><strong>选择项目</strong>启动后点「选择项目文件夹」，在「设备与授权」勾选会话和任务。</li>
+          <li><strong>连接手机（可选）</strong>用手机浏览器打开电脑显示的地址，完成<a href="#client">局域网配对</a>即可使用，无需另行下载。</li>
+        </ol>
+        <div class="developer-downloads">
+          <article class="source-install" id="source">
+            <h3>从源码运行客户端</h3>
+            <p>准备 Flutter、完整 Xcode、Node.js 22.13+、Python 3 和 Bash。解压源码 ZIP，在仓库根目录运行命令。<a href="https://github.com/henryzhang-tn/agent-bridge/blob/v0.3.0/panel/README.md#从源码在电脑上启动">构建与启动说明 <span aria-hidden="true">↗</span></a></p>
+            <dl class="source-commands">
+              <div><dt>体验演示</dt><dd><code>scripts/panel --demo</code></dd></div>
+              <div><dt>打开项目</dt><dd><code>scripts/panel /path/to/authorized/project</code></dd></div>
+              <div><dt>构建手机网页</dt><dd><code>scripts/build-panel-web</code></dd></div>
+            </dl>
+            <p>演示使用合成数据，终端仍会执行本机命令。若要连接手机，启动前先构建网页。</p>
+          </article>
+          <article class="plugin-install">
+            <h3>配置协作插件</h3>
+            <p>准备 Node.js 22.13+、POSIX 环境和至少一个已配置的执行端。解压插件 ZIP 后进入 <code>agent-bridge</code> 目录。</p>
             <div class="terminal install-terminal">
               <div class="terminal-bar">
                 <span class="terminal-dot" aria-hidden="true"></span><span>检查插件配置</span>
@@ -412,20 +426,7 @@
 node scripts/host-config.mjs codex</code></pre>
             </div>
             <p class="copy-status" role="status"></p>
-          </article>
-          <article class="source-install" id="source">
-            <h3>从源码运行客户端</h3>
-            <p>在 macOS 上准备 Flutter、完整 Xcode、Node.js 22.13+、Python 3 和 Bash。解压源码后，在仓库根目录运行命令。</p>
-            <div class="download-links">
-              <a class="button button-secondary" href="https://github.com/henryzhang-tn/agent-bridge/archive/refs/tags/v0.3.0.zip">下载源码 ZIP <span aria-hidden="true">↓</span></a>
-              <a href="https://github.com/henryzhang-tn/agent-bridge/blob/v0.3.0/panel/README.md#从源码在电脑上启动">构建与启动说明 <span aria-hidden="true">↗</span></a>
-            </div>
-            <p>演示使用合成数据，终端仍会执行本机命令。查看实际项目时替换示例路径。若要连接手机，启动前先构建网页。</p>
-            <dl class="source-commands">
-              <div><dt>体验演示</dt><dd><code>scripts/panel --demo</code></dd></div>
-              <div><dt>打开项目</dt><dd><code>scripts/panel /path/to/authorized/project</code></dd></div>
-              <div><dt>构建手机网页</dt><dd><code>scripts/build-panel-web</code></dd></div>
-            </dl>
+            <p>以上命令检查执行端并打印 Codex 的 MCP 配置，需手动合并。</p>
           </article>
         </div>
       </div>
