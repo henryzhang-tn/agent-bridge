@@ -119,6 +119,7 @@ html:has(.diagram-dialog[open]) { overflow: hidden; }
   .navigation { display: grid; grid-template: 50px 44px / minmax(0, 1fr); gap: 0; }
   .navigation nav { border-top: 1px solid var(--line-light); gap: 0; justify-content: space-between; }
   .navigation nav a { font-size: clamp(12px, 3.65vw, 14px); gap: 2px; }
+  .navigation .nav-doc { position: absolute; top: 3px; right: 18px; }
   .hero-actions { margin-top: 23px; }
   .flow-grid, .quick-grid { grid-template-columns: minmax(0, 1fr); }
   .flow-grid { gap: 16px; }
